@@ -93,6 +93,8 @@ Each section lists the alerts that are new on the day first, and its heading cou
 
 When a data view has a [data-view-wide event](duckdb.md#data_view_eventsrun-), its section starts with one line for the event, e.g., "Data-view-wide event: 356 of the 356 components that collected data had a value of 0 on 2026-11-11". A table of the first 5 alerts of the event follows, and a line counts the others. Then "Other alerts" lists the alerts outside the event. So when the data of a whole data view stops, the email has 5 rows for it, not 356. The subject still counts every alert.
 
+When most components of one dataset alerted, the section has one line for the [dataset event](duckdb.md#dataset_eventsrun-) after the data-view-wide events, e.g., "Dataset event: 12 of the 20 components of Web events (event dataset) that collected data and can raise alerts had an alert on 2026-11-11". The alerts of the dataset stay in the tables. A chd version without dataset events gives no such line.
+
 ### When the latest run is old
 
 A run is old when its alerts are for a day before yesterday in the time zone of the data view, e.g., because the runs after it failed or the daily job stopped. Its section then starts with a warning, e.g., "Warning: The latest finished run of my_data_view has the alerts of 2026-11-13, but yesterday was 2026-11-16 in the time zone of the data view. 2 later runs of it failed." The section is sent also when the data view has no alerts, and the subject then says "CJA Health warning for my_data_view". The script exits with 1 after it sent the email.
