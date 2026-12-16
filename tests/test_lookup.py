@@ -7,10 +7,10 @@ from chd.config import ConfigError
 from chd.lookup import (
     list_components,
     list_data_views,
-    list_filters,
+    list_segments,
     resolve_component,
     resolve_data_view,
-    resolve_filter,
+    resolve_segment,
 )
 
 
@@ -51,9 +51,9 @@ def test_list_data_views_reads_every_page_and_sorts_by_name():
     assert all(p["expansion"] == "name" for _, _, p in c.calls)
 
 
-def test_list_filters_asks_for_the_data_view_and_shared_filters():
+def test_list_segments_asks_for_the_data_view_and_shared_segments():
     c = client()
-    assert [s["name"] for s in list_filters(c, "dv_a")] == ["Mobile", "Paid"]
+    assert [s["name"] for s in list_segments(c, "dv_a")] == ["Mobile", "Paid"]
     assert c.calls[0][2]["dataIds"] == "dv_a" and c.calls[0][2]["includeType"] == "all"
 
 
@@ -92,34 +92,34 @@ def test_the_data_view_id_in_a_lookup_error_cannot_change_the_terminal():
         resolve_component(comp_client("rs\x1b[2J1"), "rs\x1b[2J1", "dimension", "nosuch")
     assert str(e.value).startswith("No dimension in data view rs?[2J1 has the ID or name")
     with pytest.raises(ConfigError) as e:
-        resolve_filter(client(), "rs\u202ea", "nope")
-    assert "Run chd filters --data-view rs?a to list them." in str(e.value)
+        resolve_segment(client(), "rs\u202ea", "nope")
+    assert "Run chd segments --data-view rs?a to list them." in str(e.value)
 
 
-def test_resolve_filter():
-    assert resolve_filter(client(), "dv_a", "paid") == "s2"
-    with pytest.raises(ConfigError, match="chd filters --data-view dv_a"):
-        resolve_filter(client(), "dv_a", "nope")
+def test_resolve_segment():
+    assert resolve_segment(client(), "dv_a", "paid") == "s2"
+    with pytest.raises(ConfigError, match="chd segments --data-view dv_a"):
+        resolve_segment(client(), "dv_a", "nope")
 
 
 @pytest.mark.parametrize("value", ["s300_abc", "s4242_5f1a2B9c"])
-def test_resolve_filter_lets_an_id_through_that_the_list_does_not_hold(value):
-    # The list may leave out a filter that the credential can still use, so a value with the
-    # shape of a filter ID goes through unchanged.
-    assert resolve_filter(client(), "dv_a", value) == value
+def test_resolve_segment_lets_an_id_through_that_the_list_does_not_hold(value):
+    # The list may leave out a segment that the credential can still use, so a value with the
+    # shape of a segment ID goes through unchanged.
+    assert resolve_segment(client(), "dv_a", value) == value
 
 
 @pytest.mark.parametrize(
     "value", ["s300", "s300_", "x300_abc", "s300_ab-c", " s300_abc", "S300_abc"]
 )
-def test_resolve_filter_refuses_a_name_or_an_odd_id_that_is_not_listed(value):
-    with pytest.raises(ConfigError, match="No filter has the ID or name"):
-        resolve_filter(client(), "dv_a", value)
+def test_resolve_segment_refuses_a_name_or_an_odd_id_that_is_not_listed(value):
+    with pytest.raises(ConfigError, match="No segment has the ID or name"):
+        resolve_segment(client(), "dv_a", value)
 
 
-def test_resolve_filter_prefers_a_name_to_the_shape_of_an_id():
+def test_resolve_segment_prefers_a_name_to_the_shape_of_an_id():
     c = FakeClient(gets={"/filters": paged([[{"id": "s9_real", "name": "s1_x"}]])})
-    assert resolve_filter(c, "dv_a", "s1_x") == "s9_real"
+    assert resolve_segment(c, "dv_a", "s1_x") == "s9_real"
 
 
 def comp_client(data_view_id="dv_1"):
@@ -181,7 +181,7 @@ def test_a_list_in_another_form_is_a_plain_error(answer):
     c = FakeClient(gets={"/data/dataviews": answer, "/filters": answer})
     for read, what in (
         (lambda: list_data_views(c), "the list of data views"),
-        (lambda: list_filters(c, "dv_1"), "the list of filters"),
+        (lambda: list_segments(c, "dv_1"), "the list of segments"),
     ):
         with pytest.raises(ApiError) as e:
             read()
@@ -213,7 +213,7 @@ def test_rows_with_an_id_or_name_of_another_type():
         {"id": "dv_a", "name": "Alpha"},
     ]
     assert len(c.calls) == 1
-    assert list_filters(c, "dv_1") == [{"id": "s1", "name": ""}]
+    assert list_segments(c, "dv_1") == [{"id": "s1", "name": ""}]
 
 
 def test_components_with_an_id_or_name_of_another_type():

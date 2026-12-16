@@ -11,7 +11,7 @@ This page describes every `chd` command, with its options and exit codes. Add `-
 - [How IDs and names are matched](#how-ids-and-names-are-matched): what `--data-view` and the other options accept
 - [check](#check): test the sign-in and access
 - [config](#config): show where the credential comes from, with no API calls
-- [dataviews and filters](#dataviews-and-filters): list what the credential can see
+- [dataviews and segments](#dataviews-and-segments): list what the credential can see
 - [run](#run): fetch data and write the report
 - [individual](#individual): add a dimension by metric pair to a stored run
 - [render](#render): rebuild a report with no API calls
@@ -44,22 +44,22 @@ chd runs                           # list what is stored
 | `--verbose` | Writes debug detail to stderr. Put it before the command, e.g., `chd --verbose run ...`. |
 | `--version` | Prints `chd` and the version of the installed tool, e.g., `chd 0.1.0`, and exits with 0. It runs no command, looks for no credential and makes no file. Use it without a command, e.g., `chd --version`. |
 
-The commands that sign in are `check`, `dataviews`, `filters`, `run` and `individual`. Each of them first prints where the credential came from, e.g., "Signed in using profile prod". The others never call Adobe. `runs`, `render`, `alerts` and `export` only read the database. `prune` deletes runs from it, and `import` adds runs to it. Only `run` and `import` create a new database. The other commands stop when the file does not exist. When `run` stops before it stores a run, e.g., because the sign-in fails, it removes the new file again, and the folders it made for it.
+The commands that sign in are `check`, `dataviews`, `segments`, `run` and `individual`. Each of them first prints where the credential came from, e.g., "Signed in using profile prod". The others never call Adobe. `runs`, `render`, `alerts` and `export` only read the database. `prune` deletes runs from it, and `import` adds runs to it. Only `run` and `import` create a new database. The other commands stop when the file does not exist. When `run` stops before it stores a run, e.g., because the sign-in fails, it removes the new file again, and the folders it made for it.
 
 A `~` at the start of a path means your home folder, e.g., `--db "~/chd/chd.duckdb"`. This holds for `--db`, `--out`, `--config` and the source of `import`, also when the shell leaves the `~` as it is, e.g., in quotes or in a scheduled job.
 
-Where a command takes a data view, filter, dimension or metric, it accepts an ID or a name. See [How IDs and names are matched](#how-ids-and-names-are-matched).
+Where a command takes a data view, segment, dimension or metric, it accepts an ID or a name. See [How IDs and names are matched](#how-ids-and-names-are-matched).
 
 ## How IDs and names are matched
 
-`--data-view` and `--filter` take an ID or a name. The tool reads the list of data views or filters from Adobe and picks one this way:
+`--data-view` and `--segment` take an ID or a name. The tool reads the list of data views or segments from Adobe and picks one this way:
 
 1. If the text is exactly the ID of an item, the tool uses that item. The case must match, e.g., `dv_abc` does not match the ID `DV_ABC`. Spaces before or after the text are not ignored here.
 2. Otherwise, the tool looks for an item with that name. The case does not matter, and spaces before or after the name are ignored, e.g., `--data-view " my data view "` matches the data view named "My Data View".
 3. If two or more items have that name, the tool stops and lists their IDs. Give one of the IDs instead.
-4. If nothing matches, the tool stops. For a data view, it tells you to run `chd dataviews`. For a filter, it tells you to run `chd filters --data-view` with the data view.
+4. If nothing matches, the tool stops. For a data view, it tells you to run `chd dataviews`. For a segment, it tells you to run `chd segments --data-view` with the data view.
 
-A filter ID that is not in the list still works. The tool uses the text as it is when it has the shape of a filter ID: "s", digits, "_", then letters or digits, e.g., `s300_5f1a2b9c`. The list from Adobe may leave out a filter that the credential can still use. A name that is not in the list still stops the tool.
+A segment ID that is not in the list still works. The tool uses the text as it is when it has the shape of a segment ID: "s", digits, "_", then letters or digits, e.g., `s300_5f1a2b9c`. The list from Adobe may leave out a segment that the credential can still use. A name that is not in the list still stops the tool.
 
 `--dimension` and `--metric` follow the same steps, with two differences:
 
@@ -70,7 +70,7 @@ When nothing matches a dimension or metric, the tool asks for the component ID o
 
 With several `--data-view` options, `chd run` matches each one before it checks any data view. If one does not match, the command stops and checks no data view. A data view that you give twice, e.g., once by ID and once by name, is checked once.
 
-`chd alerts` and the example script [`send_alerts.py`](email-alerts.md) do not look up names, because they never call Adobe. They take only data view IDs and filter IDs, and they must match exactly.
+`chd alerts` and the example script [`send_alerts.py`](email-alerts.md) do not look up names, because they never call Adobe. They take only data view IDs and segment IDs, and they must match exactly.
 
 ### Compared with cja_auto_sdr
 
@@ -94,7 +94,7 @@ chd check --data-view "My Data View"
 | `--data-view` | A data view, by ID or name, to check in more detail. See [How IDs and names are matched](#how-ids-and-names-are-matched). |
 | `--format` | `text` for a person (default), or `json` for a program. |
 
-Without `--data-view`, it prints how many data views the credential can see. With `--data-view`, it counts the metrics and dimensions of the data view, tests anomaly detection, and tests the filter that a run uses to count a dimension. Each test is one report request. When something is missing, it explains the fix in plain words. Run it before your first full run, and after any change in the Adobe Admin Console.
+Without `--data-view`, it prints how many data views the credential can see. With `--data-view`, it counts the metrics and dimensions of the data view, tests anomaly detection, and tests the segment that a run uses to count a dimension. Each test is one report request. When something is missing, it explains the fix in plain words. Run it before your first full run, and after any change in the Adobe Admin Console.
 
 It exits with 0 when every check passed. A credential that sees no data views passes too, because a credential with access can see none, and the command says how to add data views to the product profile. It exits with 5 when access to the data view is limited, or when a check could not be run. It exits with 1 when the sign-in fails, or when another error stops the check, e.g., a network error. See [Exit codes](#exit-codes).
 
@@ -113,7 +113,7 @@ Each result has `ok`, `code` and `message`. `ok` is `null` when the step did not
 | `bad_secret` | `sign_in` | Adobe rejected the secret. |
 | `scopes_rejected` | `sign_in` | Adobe rejected the scopes. |
 | `sign_in_failed` | `sign_in` | The sign-in failed for another reason. The message names the HTTP status and holds Adobe's own text, e.g., `Adobe answered HTTP 400: The client is not allowed to use this grant`. It also covers HTTP 429 or a 5xx status that the sign-in service still answered after 3 tries. The message then names the status and says that the cause can be at Adobe, so the credential may be right. |
-| `no_product_access` | `product_access` | The sign-in worked, and Customer Journey Analytics answered HTTP 401 or 403. With `--data-view`, this also covers a data view whose dimensions and metrics the credential cannot see, a data view where the credential may not use anomaly detection, and a data view where Adobe refuses the filter that counts a dimension. |
+| `no_product_access` | `product_access` | The sign-in worked, and Customer Journey Analytics answered HTTP 401 or 403. With `--data-view`, this also covers a data view whose dimensions and metrics the credential cannot see, a data view where the credential may not use anomaly detection, and a data view where Adobe refuses the segment that counts a dimension. |
 | `product_check_failed` | `product_access` | The sign-in worked, and Customer Journey Analytics answered, but the answer shows neither access nor missing access. This is HTTP 429 or a 5xx status that is still there after the tries, another 4xx status than 401 and 403, or an answer that the tool could not read. The message names the HTTP status, or says that the tool could not read the answer. It also covers a second sign-in during the checks that failed, e.g., after the token ran out, when the sign-in service answered. The message then starts with "The tool could not sign in again during the checks." and gives the reason. |
 | `unreachable` | either | No answer came, e.g., the connection failed or timed out. For `sign_in`, it also means that the answer did not come from Adobe's sign-in service. A second sign-in during the checks that gets no answer, or an answer that did not come from Adobe, is `unreachable` for `product_access`. |
 
@@ -172,20 +172,20 @@ With `--format json`, the keys are `ok`, `profile`, `sources`, `credential`, `pr
 | `invalid_profile_name` | The profile name is not valid. |
 | `profile_and_config_both_given` | The command got a profile and `--config`. |
 
-## dataviews and filters
+## dataviews and segments
 
 List what the credential can see, with the ID and the name of each item, sorted by name.
 
 ```
 chd dataviews
-chd filters --data-view "My Data View"
+chd segments --data-view "My Data View"
 ```
 
 | Option | What it does |
 |---|---|
-| `--data-view` | For `filters` only, and required. The data view, by ID or name. See [How IDs and names are matched](#how-ids-and-names-are-matched). |
+| `--data-view` | For `segments` only, and required. The data view, by ID or name. See [How IDs and names are matched](#how-ids-and-names-are-matched). |
 
-`filters` lists the filters you can use with that data view, shared ones included.
+`segments` lists the segments you can use with that data view, shared ones included.
 
 When the credential sees no data views, `dataviews` says how to add data views to the product profile and exits with 0, because a credential with access can see none.
 
@@ -195,7 +195,7 @@ Fetches 92 days of data, stores it as a new run, and writes the HTML report.
 
 ```
 chd run --data-view "My Data View"
-chd run --data-view my_data_view --filter "Mobile visits"
+chd run --data-view my_data_view --segment "Mobile visits"
 chd run --data-view my_data_view --dimension "Page Name" --metric "Orders"
 chd run --data-view my_data_view --date 2026-11-07 --out ./reports/
 chd run --data-view my_data_view --data-view "Other Data View"
@@ -208,7 +208,7 @@ chd run --data-view my_data_view --exclude "variables/_acme.debug*" --alerts-for
 |---|---|
 | `--data-view` | The data view, by ID or name. See [How IDs and names are matched](#how-ids-and-names-are-matched). Give it more than once to check several data views. You need `--data-view` or `--all-data-views`, but not both. |
 | `--all-data-views` | Checks every data view the credential can see, in the order of their names. |
-| `--filter` | A filter, by ID or name. Every request is filtered by it. With several data views, the tool looks up the filter again for each data view. |
+| `--segment` | A segment, by ID or name. Every request is filtered by it. With several data views, the tool looks up the segment again for each data view. |
 | `--dimension`, `--metric` | The first Individual Component Summary pair. Each takes a full ID (`variables/page`), a short ID (`page`) or a name (`"Page Name"`). Any dimension or metric of the data view works. The default metric is Occurrences. The default dimension is the page name field (`web.webPageDetails.name`), else a dimension named Page or Page Name, else the first dimension by name that is not a time dimension such as Day. A value you give must be in the data view. When the data view has no dimension that fits, the run asks for `variables/page` anyway. The pair then records an issue, and the components are still checked. |
 | `--date` | Treats this date as today, e.g., `2026-11-07` to repeat an earlier day. Write it as YYYY-MM-DD. It cannot be after today in the data view's time zone, because that day's data is not complete. By default, today is today in the data view's time zone. With `--date`, the report says so under the run date, and it names the day before that date instead of saying "yesterday". |
 | `--lag-days` | How many days late the data of the data view lands, from 0 to 7. The default is 0. With 1, the run date moves back one day, so the last day the run checks is the day before yesterday. Use it for data that is loaded in batches, e.g., a summary dataset that lands after midnight. The report says so under the run date. With `--date`, the run date moves back from that date. |
@@ -279,7 +279,7 @@ With several data views, the command signs in once and checks the data views one
 
 - Before each data view, it prints a line such as "Data view 2 of 3: my_data_view".
 - A data view that fails does not stop the others. The command prints the error on stderr, e.g., "Error for my_data_view: ...", and goes on with the next data view.
-- A filter, dimension or metric that a data view does not have makes only that data view fail.
+- A segment, dimension or metric that a data view does not have makes only that data view fail.
 - At the end, the command prints one line with the number of data views that ended "ok", "partial" and "failed", e.g., "Checked 3 data views: 2 ok, 0 partial, 1 failed."
 - The exit code is the one of the worst data view, e.g., 1 when one data view failed.
 - A wrong data view name stops the command before it checks any data view.
@@ -290,7 +290,7 @@ With one data view, including `--all-data-views` when the credential sees only o
 
 ## individual
 
-Adds a dimension by metric pair to a stored run, then writes the report again. It makes 3 requests and takes a few seconds, not a full run. It uses the run's data view, filter and dates.
+Adds a dimension by metric pair to a stored run, then writes the report again. It makes 3 requests and takes a few seconds, not a full run. It uses the run's data view, segment and dates.
 
 ```
 chd individual --run 3 --dimension page --metric revenue
@@ -327,7 +327,7 @@ Prints the alerts of stored runs, with no calls to Adobe. It finds them by the s
 ```
 chd alerts --run 2
 chd alerts --data-view my_data_view
-chd alerts --data-view my_data_view --data-view other_data_view --filter s300_mobile
+chd alerts --data-view my_data_view --data-view other_data_view --segment s300_mobile
 chd alerts --all-data-views --format json
 chd alerts --all-data-views --format csv > alerts.csv
 chd alerts --data-view my_data_view --change-alert 27.5 --anomaly-method weekday-median
@@ -338,7 +338,7 @@ chd alerts --data-view my_data_view --change-alert 27.5 --anomaly-method weekday
 | `--run` | Prints the alerts of this stored run. The run must have ended "ok" or "partial". |
 | `--data-view` | A data view ID, as `chd runs` lists it. Prints the alerts of the latest run of the data view that ended "ok" or "partial", which is the run that the view [`latest_runs`](duckdb.md#latest_runs) holds. Give it more than once for several data views. They come in the order you give them, and each data view comes once. |
 | `--all-data-views` | Prints the alerts of the latest run that ended "ok" or "partial" of every data view in the database, in the order of the data view names. |
-| `--filter` | With `--data-view` or `--all-data-views`, uses the latest runs with this filter ID. Without it, the command uses the runs without a filter. It does not work with `--run`, because a run already has its filter. The command then exits with 2. |
+| `--segment` | With `--data-view` or `--all-data-views`, uses the latest runs with this segment ID. Without it, the command uses the runs without a segment. It does not work with `--run`, because a run already has its segment. The command then exits with 2. |
 | `--format` | `text`, the default, for a person or the body of a plain email. `json` or `csv` for another program. See [The formats](#the-formats). |
 | `--every-alert` | In the text, lists every alert of a data-view-wide event, not only its first 5. JSON and CSV always hold every alert. See [Data view events in the output](#data-view-wide-events-in-the-output). |
 | `--new-only` | Lists only the alerts that are new on the day, in every format. Each data-view-wide event keeps its line, also when none of its alerts is new, so a problem that started earlier is still named. See [Only the new alerts](#only-the-new-alerts). |
@@ -347,7 +347,7 @@ chd alerts --data-view my_data_view --change-alert 27.5 --anomaly-method weekday
 | `--anomaly-method`, `--anomaly-sensitivity` | Work as in `run`, with the same defaults and the same variables `CHD_ANOMALY_METHOD` and `CHD_ANOMALY_SENSITIVITY`. With `adobe`, `low` or `high` stops the command with exit code 1. See [Set the anomaly method once](#set-the-anomaly-method-once). |
 | `--date` | Checks the runs as if today were this date (YYYY-MM-DD) in the time zone of each data view. Without it, today comes from the clock of the computer, in the time zone of each data view. It only decides whether a run is old, see [Old runs](#old-runs). |
 
-You need one of `--run`, `--data-view` or `--all-data-views`. When a data view has no finished run, the command says so on stderr, e.g., "holds no finished run of my_data_view without a filter". It still prints the alerts of the other data views, and exits with 1.
+You need one of `--run`, `--data-view` or `--all-data-views`. When a data view has no finished run, the command says so on stderr, e.g., "holds no finished run of my_data_view without a segment". It still prints the alerts of the other data views, and exits with 1.
 
 ### Only the new alerts
 
@@ -361,7 +361,7 @@ A run is old when its alerts are for a day before yesterday in the time zone of 
 Warning: The latest finished run of my_data_view has the alerts of 2026-11-13, but yesterday was 2026-11-16 in the time zone of the data view. 2 later runs of it failed.
 ```
 
-For a run that `--run` chose, the line starts with the run, e.g., "Run 3 of my_data_view has the alerts of", because it may not be the latest run. The last sentence counts the runs of the same data view and filter that ended "failed" after the old run. A run that is still "running" does not count. The time zone is the one stored with the run, so the computer's own time zone does not matter. When the computer does not know the time zone, the command does not say whether the run is old. An old run does not change the exit code.
+For a run that `--run` chose, the line starts with the run, e.g., "Run 3 of my_data_view has the alerts of", because it may not be the latest run. The last sentence counts the runs of the same data view and segment that ended "failed" after the old run. A run that is still "running" does not count. The time zone is the one stored with the run, so the computer's own time zone does not matter. When the computer does not know the time zone, the command does not say whether the run is old. An old run does not change the exit code.
 
 The command opens the database read-only, so it works while a `duckdb -readonly` session has the file open. While `chd run` or another command writes to the file, it stops with "is in use by another program". It uses the rules of the version of `chd` that you run, also on a file that an older version wrote. Such a file keeps the views and macros of that version, e.g., an `alerts()` macro without `sensitivity`. The command makes the current views and macros for its own use and leaves the file as it is.
 
@@ -417,13 +417,13 @@ JSON and CSV keep one entry for each alert, so a program gets every alert, as be
 
 Each run has these fields:
 
-- `run_id`, `data_view_id`, `data_view_name`, `filter_id` and `status`, as in the `runs` table. `filter_id` is `null` for a run without a filter.
+- `run_id`, `data_view_id`, `data_view_name`, `segment_id` and `status`, as in the `runs` table. `segment_id` is `null` for a run without a segment.
 - `day`: the day of the alerts, as YYYY-MM-DD.
 - `method` and `sensitivity`: the anomaly method and sensitivity in use, e.g., `weekday-median` and `high`. `method_name` is the name that the report gives the method, e.g., "Weekday median".
 - `threshold` and `spike_threshold`: the percents for a large drop and a large spike, as shares, e.g., `0.3` for 30 percent, as the `alerts()` macro takes them.
 - `current_day`: today in the time zone of the data view, or the date of `--date`, as YYYY-MM-DD. It is `null` when the computer does not know the time zone.
 - `stale`: `true` when the run is old, see [Old runs](#old-runs). It is `null` when `current_day` is `null`.
-- `failed_after`: the number of runs of the same data view and filter that ended "failed" after this run.
+- `failed_after`: the number of runs of the same data view and segment that ended "failed" after this run.
 - `warning`: the sentence of the warning line for an old run, without "Warning:", or `null`.
 - `events`: one object for each data-view-wide event, biggest first. It has the columns of the [`data_view_events()` macro](duckdb.md#data_view_eventsrun-), without `run_id` and `day`, and the field `text`. A run without an event has an empty list.
   - `event`: the kind of alert that the event groups: `zero` for a value of 0, `low` or `high` for a value below or above the expected range, `drop` for a large drop and `spike` for a large spike.
@@ -451,7 +451,7 @@ Later versions may add fields to the object, to a run and to an alert. A program
       "run_id": 2,
       "data_view_id": "dv_webstore",
       "data_view_name": "Web Store",
-      "filter_id": null,
+      "segment_id": null,
       "status": "ok",
       "day": "2026-11-11",
       "method": "adobe",
@@ -519,7 +519,7 @@ Later versions may add fields to the object, to a run and to an alert. A program
 `csv` gives one header row and one row for each alert. Each row starts with the fields of its run, as in the JSON, without `warning`, and goes on with the fields of the alert. `at_least` and `is_new` are `true` or `false`, as in the JSON. The last column, `event`, is empty for an alert outside a data-view-wide event. The CSV has no row for an event. A run without alerts has no row. A value with a comma, a quote or a line break is put in quotes, as CSV does it. Names and IDs come from Adobe, and a spreadsheet such as Excel reads a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return as a formula and runs it. So the CSV puts a single quote `'` in front of such a text value, e.g., `'=HYPERLINK("x")`, and the spreadsheet shows it as text. Numbers keep their form, also negative ones. When the CSV goes to a terminal and not to a file or a pipe, each character of a text value that could move the cursor or change the colors there is shown as `?`, as in the text format. For the same data view, shortened:
 
 ```
-run_id,data_view_id,data_view_name,filter_id,status,day,method,method_name,sensitivity,threshold,spike_threshold,current_day,stale,failed_after,alert,anomaly,component_id,name,group,metric_type,value,usual,expected,pct_vs_usual,since,days,at_least,is_new,event
+run_id,data_view_id,data_view_name,segment_id,status,day,method,method_name,sensitivity,threshold,spike_threshold,current_day,stale,failed_after,alert,anomaly,component_id,name,group,metric_type,value,usual,expected,pct_vs_usual,since,days,at_least,is_new,event
 2,dv_webstore,Web Store,,ok,2026-11-11,adobe,Adobe,normal,0.3,0.5,2026-11-12,false,0,unusual,high,metrics/exitlinkinstances,Exit Link Instances,dimensions,int,8.0,2.4166666666666665,2.505854996828865,2.310344828,2026-11-11,1,false,true,
 2,dv_webstore,Web Store,,ok,2026-11-11,adobe,Adobe,normal,0.3,0.5,2026-11-12,false,0,unusual,high,metrics/cartadditions,Cart Additions,metrics,int,230.0,140.08333333333334,77.06421405092522,0.641879833,2026-11-09,3,false,false,
 ```

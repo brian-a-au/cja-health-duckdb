@@ -340,7 +340,7 @@ def test_run_block(friday):
         "id",
         "data_view_id",
         "data_view_name",
-        "filter_id",
+        "segment_id",
         "today",
         "timezone",
         "status",
@@ -359,7 +359,7 @@ def test_run_block(friday):
     # No stored names: Page is not in this run's components, so its standard name is used.
     assert pair["dimension_name"] == "Page" and pair["metric_name"] == "Event 1"
     assert run["data_view_id"] == "dv_1" and run["data_view_name"] == "Data view One"
-    assert run["filter_id"] == "seg1" and run["today"] == "2026-11-07"
+    assert run["segment_id"] == "seg1" and run["today"] == "2026-11-07"
     assert run["timezone"] == "US/Pacific" and run["status"] == "partial"
     assert run["tool_version"] == "0.1.0" and isinstance(run["id"], int)
     assert isinstance(run["started_at"], str) and isinstance(run["finished_at"], str)
@@ -936,9 +936,9 @@ def test_slow_declines_lists_a_steady_fall(tmp_path):
     assert d["totals"][-1] == pytest.approx(last)
 
 
-def _run(store, today, data_view_id="dv_1", filter_id=None, last=None, status="ok", issues=0):
+def _run(store, today, data_view_id="dv_1", segment_id=None, last=None, status="ok", issues=0):
     """A run with 4 components. last maps a component to its value on the run's last day."""
-    rid = store.create_run(data_view_id, "Data_view", filter_id, today, "UTC", "0.1")
+    rid = store.create_run(data_view_id, "Data_view", segment_id, today, "UTC", "0.1")
     cids = [f"metrics/event{i}" for i in range(1, 5)]
     store.add_components(rid, [_comp(c, c, number=i) for i, c in enumerate(cids, start=1)])
     yesterday = today - timedelta(days=1)
@@ -988,7 +988,7 @@ def test_history_lists_earlier_runs_by_the_tile_rules(tmp_path):
     store = Store.open(tmp_path / "h.duckdb")
     d = date(2026, 11, 1)
     first = _run(store, d, last={"metrics/event1": 50.0}, issues=2)
-    _run(store, d, filter_id="seg1")  # another filter
+    _run(store, d, segment_id="seg1")  # another segment
     _run(store, d, data_view_id="dv_2")  # another data view
     _run(store, d + timedelta(days=1), status="failed")
     second = _run(

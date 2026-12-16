@@ -37,19 +37,19 @@ def _load(name, today=TODAY):
     return mod
 
 
-def _db(tmp_path, yesterday_value, filters=(None,)):
+def _db(tmp_path, yesterday_value, segments=(None,)):
     db = tmp_path / "chd.duckdb"
     s = Store.open(db)
-    for filter_id in filters:
-        _add_run(s, yesterday_value, filter_id)
+    for segment_id in segments:
+        _add_run(s, yesterday_value, segment_id)
     s.con.close()
     return db
 
 
-def _add_run(s, yesterday_value, filter_id, data_view_id="dv_1", name="Data view", earlier=None):
+def _add_run(s, yesterday_value, segment_id, data_view_id="dv_1", name="Data view", earlier=None):
     """One finished run with one metric. earlier gives the value of day n of the run, from 0,
     and is 25 million on every day by default."""
-    rid = s.create_run(data_view_id, name, filter_id, TODAY, "UTC", "0.1")
+    rid = s.create_run(data_view_id, name, segment_id, TODAY, "UTC", "0.1")
     cid = "metrics/event1"
     s.add_components(
         rid, [Component(cid, "Big <event>", "metric", "custom_events", 1, Column(cid, cid), None)]
@@ -258,16 +258,16 @@ def test_the_rules_text_gives_the_exact_percent():
     assert "more than 125% above" in text.get_content()
 
 
-def test_send_alerts_with_runs_with_and_without_a_filter(tmp_path, monkeypatch, capsys):
+def test_send_alerts_with_runs_with_and_without_a_segment(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("SMTP_HOST", raising=False)
     monkeypatch.chdir(tmp_path)
     mod = _load("send_alerts")
-    db = str(_db(tmp_path, 5_000_000.0, filters=(None, "s300_mobile")))
+    db = str(_db(tmp_path, 5_000_000.0, segments=(None, "s300_mobile")))
     assert mod.main([db, "dv_1"]) == 0
     assert "Wrote alerts.eml" in capsys.readouterr().out
-    assert mod.main([db, "dv_1", "--filter", "s300_mobile"]) == 0
-    assert mod.main([db, "dv_1", "--filter", "s300_other"]) == 1
-    assert "with the filter s300_other" in capsys.readouterr().err
+    assert mod.main([db, "dv_1", "--segment", "s300_mobile"]) == 0
+    assert mod.main([db, "dv_1", "--segment", "s300_other"]) == 1
+    assert "with the segment s300_other" in capsys.readouterr().err
 
 
 def test_send_alerts_lists_a_large_spike(tmp_path, monkeypatch):
@@ -571,8 +571,8 @@ def test_send_alerts_all_uses_every_data_view_with_a_finished_run(tmp_path, monk
 def test_send_alerts_all_with_no_runs_is_an_error(tmp_path, capsys):
     mod = _load("send_alerts")
     db = str(_db(tmp_path, 5_000_000.0))
-    assert mod.main([db, "--all", "--filter", "s300_none"]) == 1
-    assert "holds no finished run with the filter s300_none" in capsys.readouterr().err
+    assert mod.main([db, "--all", "--segment", "s300_none"]) == 1
+    assert "holds no finished run with the segment s300_none" in capsys.readouterr().err
 
 
 def test_send_alerts_sends_the_others_when_one_data_view_is_missing(tmp_path, monkeypatch, capsys):
@@ -750,9 +750,9 @@ def test_send_alerts_runs_chd_alerts_with_its_options(tmp_path, monkeypatch):
 
     monkeypatch.setattr(mod.subprocess, "run", run)
     db = str(_db(tmp_path, 5_000_000.0))
-    argv = [db, "dv_1", "dv_1", "--filter", "s1", "--threshold", "0.275"]
+    argv = [db, "dv_1", "dv_1", "--segment", "s1", "--threshold", "0.275"]
     argv += ["--spike-threshold", "1.5", "--anomaly-method", "weekday-iqr"]
-    assert mod.main(argv) == 1  # no run with the filter s1
+    assert mod.main(argv) == 1  # no run with the segment s1
     [call] = calls
     assert call[:3] == [sys.executable, "-m", "chd.cli"]
     assert call[3:] == [
@@ -763,7 +763,7 @@ def test_send_alerts_runs_chd_alerts_with_its_options(tmp_path, monkeypatch):
         "--spike-alert=150",
         "--data-view=dv_1",
         "--data-view=dv_1",
-        "--filter=s1",
+        "--segment=s1",
         "--anomaly-method=weekday-iqr",
         "--date=2026-11-07",  # from _load
     ]
@@ -1219,7 +1219,7 @@ def _json_run(alerts=(), events=(), **fields):
         "run_id": 1,
         "data_view_id": "dv_1",
         "data_view_name": "Data view",
-        "filter_id": None,
+        "segment_id": None,
         "status": "ok",
         "day": "2026-11-06",
         "method": "adobe",
@@ -1615,7 +1615,7 @@ def test_a_database_is_needed_without_test(capsys):
     assert "error: give the chd DuckDB file" in capsys.readouterr().err
 
 
-# ---- 0.1.18: a missing data view alone, the mail errors, the filter and the event count ---------
+# ---- 0.1.18: a missing data view alone, the mail errors, the segment and the event count ---------
 
 
 @pytest.mark.parametrize("always", [[], ["--always"]])
@@ -1706,46 +1706,48 @@ def test_a_missing_server_feature_is_named(
     assert capsys.readouterr().err == f"{said} Nothing was sent to smtp.example.com.\n"
 
 
-def test_the_email_names_the_filter(tmp_path, draft, monkeypatch):
+def test_the_email_names_the_segment(tmp_path, draft, monkeypatch):
     mod = _load("send_alerts")
-    _fake_chd(monkeypatch, mod, [_json_run(alerts=[DROP], filter_id="s300_x")])
-    assert mod.main(["db", "dv_1", "--filter", "s300_x"]) == 0
-    assert _eml(tmp_path)["Subject"] == "1 CJA Health alerts for dv_1, filter s300_x, on 2026-11-06"
+    _fake_chd(monkeypatch, mod, [_json_run(alerts=[DROP], segment_id="s300_x")])
+    assert mod.main(["db", "dv_1", "--segment", "s300_x"]) == 0
+    assert (
+        _eml(tmp_path)["Subject"] == "1 CJA Health alerts for dv_1, segment s300_x, on 2026-11-06"
+    )
     text, page = _mail(tmp_path)
-    assert "Data view (dv_1), filter s300_x, 2026-11-06: 1 alerts, 1 new" in text
-    assert "<h3>Data view (dv_1), filter s300_x, 2026-11-06: 1 alerts, 1 new</h3>" in page
+    assert "Data view (dv_1), segment s300_x, 2026-11-06: 1 alerts, 1 new" in text
+    assert "<h3>Data view (dv_1), segment s300_x, 2026-11-06: 1 alerts, 1 new</h3>" in page
 
 
-def test_the_email_names_the_filter_of_several_data_views(tmp_path, draft, monkeypatch):
+def test_the_email_names_the_segment_of_several_data_views(tmp_path, draft, monkeypatch):
     mod = _load("send_alerts")
     runs = [
-        _json_run(alerts=[DROP], filter_id="s300_x"),
+        _json_run(alerts=[DROP], segment_id="s300_x"),
         _json_run(
-            alerts=[DROP], filter_id="s300_x", run_id=2, data_view_id="dv_2", data_view_name="Two"
+            alerts=[DROP], segment_id="s300_x", run_id=2, data_view_id="dv_2", data_view_name="Two"
         ),
     ]
     _fake_chd(monkeypatch, mod, runs)
-    assert mod.main(["db", "--all", "--filter", "s300_x"]) == 0
-    subject = "2 CJA Health alerts for 2 data views, filter s300_x"
+    assert mod.main(["db", "--all", "--segment", "s300_x"]) == 0
+    subject = "2 CJA Health alerts for 2 data views, segment s300_x"
     assert _eml(tmp_path)["Subject"] == subject
 
 
-def test_the_all_clear_names_the_filter(tmp_path, draft, monkeypatch):
+def test_the_all_clear_names_the_segment(tmp_path, draft, monkeypatch):
     mod = _load("send_alerts")
-    _fake_chd(monkeypatch, mod, [_json_run(filter_id="s300_x")])
-    assert mod.main(["db", "dv_1", "--filter", "s300_x", "--always"]) == 0
-    assert _eml(tmp_path)["Subject"] == "No CJA Health alerts for dv_1, filter s300_x"
-    assert "No alerts for Data view (dv_1), filter s300_x, on 2026-11-06." in _mail(tmp_path)[0]
+    _fake_chd(monkeypatch, mod, [_json_run(segment_id="s300_x")])
+    assert mod.main(["db", "dv_1", "--segment", "s300_x", "--always"]) == 0
+    assert _eml(tmp_path)["Subject"] == "No CJA Health alerts for dv_1, segment s300_x"
+    assert "No alerts for Data view (dv_1), segment s300_x, on 2026-11-06." in _mail(tmp_path)[0]
 
 
-def test_a_missing_data_view_with_a_filter_names_the_filter(tmp_path, draft, monkeypatch):
+def test_a_missing_data_view_with_a_segment_names_the_segment(tmp_path, draft, monkeypatch):
     mod = _load("send_alerts")
     _fake_chd(monkeypatch, mod, [], code=1)
-    assert mod.main(["db", "nope", "--filter", "s300_x"]) == 1
-    assert _eml(tmp_path)["Subject"] == "CJA Health warning for nope, filter s300_x"
+    assert mod.main(["db", "nope", "--segment", "s300_x"]) == 1
+    assert _eml(tmp_path)["Subject"] == "CJA Health warning for nope, segment s300_x"
     assert (
-        "There is no finished run of nope with the filter s300_x in the database. Check the "
-        "data view ID and the filter ID, or run chd runs to list the runs."
+        "There is no finished run of nope with the segment s300_x in the database. Check the "
+        "data view ID and the segment ID, or run chd runs to list the runs."
     ) in _mail(tmp_path)[0]
 
 

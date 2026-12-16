@@ -647,7 +647,7 @@ _LOCAL_HISTORY_DV = _local_dv(
     "daily_values d JOIN r ru ON ru.run_id = d.run_id", last_weekday_only=True
 )
 
-# The alerts on the last day of each run of the same data view and filter, by the same
+# The alerts on the last day of each run of the same data view and segment, by the same
 # rules as the tiles: one query over every run's stored values. Each run uses its own dates.
 # The runs are this one and the runs for earlier run dates, newest date first, and for this
 # run's date, the runs made up to this one. "Made up to" goes by the time a run started, not
@@ -657,11 +657,11 @@ _LOCAL_HISTORY_DV = _local_dv(
 # count them for the slider's setting. A failed or unfinished run is left out, unless it is
 # this one.
 _HISTORY_SQL = f"""
-WITH cur AS (SELECT data_view_id, filter_id, today, started_at FROM runs WHERE run_id = $run_id),
+WITH cur AS (SELECT data_view_id, segment_id, today, started_at FROM runs WHERE run_id = $run_id),
 r AS (
     SELECT r.run_id, r.today, r.status, r.started_at
     FROM runs r, cur
-    WHERE r.data_view_id = cur.data_view_id AND r.filter_id IS NOT DISTINCT FROM cur.filter_id
+    WHERE r.data_view_id = cur.data_view_id AND r.segment_id IS NOT DISTINCT FROM cur.segment_id
         AND (r.today < cur.today OR (r.today = cur.today AND (r.started_at < cur.started_at
             OR (r.started_at IS NOT DISTINCT FROM cur.started_at AND r.run_id <= $run_id))))
         AND (r.status IN ('ok', 'partial') OR r.run_id = $run_id)
@@ -806,7 +806,7 @@ def _run_block(store: Store, run_id: int) -> dict[str, Any]:
     keys = [
         "data_view_id",
         "data_view_name",
-        "filter_id",
+        "segment_id",
         "today",
         "timezone",
         "status",

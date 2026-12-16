@@ -580,7 +580,7 @@ def test_run_defaults_to_8_workers_and_batches_of_20():
 
     parsed = _parser().parse_args(["run", "--data-view", "dv_1"])
     assert (parsed.workers, parsed.batch_size) == (8, 20)
-    defaults = RunOptions(data_view_id="dv_1", filter_id=None, today=None)
+    defaults = RunOptions(data_view_id="dv_1", segment_id=None, today=None)
     assert (defaults.workers, defaults.batch_size) == (8, 20)
 
 
@@ -1592,16 +1592,16 @@ def test_the_alert_line_counts_by_the_chosen_method(tmp_path):
     store.con.close()
 
 
-# ---- data views, filters, names, progress --------------------------------
+# ---- data views, segments, names, progress --------------------------------
 
 
-def test_data_views_and_filters_commands(cfg, capsys):
+def test_data_views_and_segments_commands(cfg, capsys):
     fake = fake_for("dv_1", metric_list(1), custom_dims())
     assert main(["dataviews", "--config", str(cfg)], client_factory=lambda c: fake) == 0
     out = capsys.readouterr().out
     assert "dv_1  Test Data view" in out
     code = main(
-        ["filters", "--config", str(cfg), "--data-view", "test data view"],
+        ["segments", "--config", str(cfg), "--data-view", "test data view"],
         client_factory=lambda c: fake,
     )
     out = capsys.readouterr().out
@@ -1612,7 +1612,7 @@ EVIL = "Evil\x1b[2J\u202eseg"
 SAFE = "Evil?[2J?seg"
 
 
-def test_data_views_and_filters_print_names_that_cannot_change_the_terminal(cfg, capsys):
+def test_data_views_and_segments_print_names_that_cannot_change_the_terminal(cfg, capsys):
     fake = fake_for("dv_1", metric_list(1), custom_dims())
     fake.gets["/data/dataviews"] = {
         "content": [{"id": "rs\x1b1", "name": EVIL}],
@@ -1627,7 +1627,7 @@ def test_data_views_and_filters_print_names_that_cannot_change_the_terminal(cfg,
         "lastPage": True,
     }
     code = main(
-        ["filters", "--config", str(cfg), "--data-view", "dv_1"], client_factory=lambda c: fake
+        ["segments", "--config", str(cfg), "--data-view", "dv_1"], client_factory=lambda c: fake
     )
     out = capsys.readouterr().out
     assert code == 0 and f"s300_?  {SAFE}" in out
@@ -1724,16 +1724,16 @@ def test_the_exit_code_of_limited_access_is_its_own():
     assert set(cli.ACCESS_EXIT.values()) == {0, cli.EXIT_LIMITED_ACCESS}
 
 
-def test_filters_none(cfg, capsys):
+def test_segments_none(cfg, capsys):
     fake = fake_for("dv_1", metric_list(1), custom_dims())
     fake.gets["/filters"] = {"content": []}
     assert (
         main(
-            ["filters", "--config", str(cfg), "--data-view", "dv_1"], client_factory=lambda c: fake
+            ["segments", "--config", str(cfg), "--data-view", "dv_1"], client_factory=lambda c: fake
         )
         == 0
     )
-    assert "No filters are available" in capsys.readouterr().out
+    assert "No segments are available" in capsys.readouterr().out
 
 
 def test_run_by_names(tmp_path, cfg, capsys):
@@ -1748,7 +1748,7 @@ def test_run_by_names(tmp_path, cfg, capsys):
             "run",
             "--data-view",
             "Test Data view",
-            "--filter",
+            "--segment",
             "mobile visits",
             "--date",
             "2026-11-07",
@@ -1759,7 +1759,7 @@ def test_run_by_names(tmp_path, cfg, capsys):
     )
     assert code == 0
     run = Store.open(tmp_path / "t.duckdb").get_run(1)
-    assert run["data_view_id"] == "dv_1" and run["filter_id"] == "s300_abc"
+    assert run["data_view_id"] == "dv_1" and run["segment_id"] == "s300_abc"
     for body in fake.posted():
         assert {"type": "segment", "segmentId": "s300_abc"} in body["globalFilters"]
     err = capsys.readouterr().err
@@ -2057,7 +2057,7 @@ def test_an_answer_in_another_form_is_one_line_for_each_command(tmp_path, cfg, c
     """No command ends with an error trace when Adobe sends a list where an object belongs."""
     for command, path, answer in (
         (["dataviews"], "/data/dataviews", [{"id": "dv_1"}]),
-        (["filters", "--data-view", "dv_1"], "/filters", [{"id": "s1"}]),
+        (["segments", "--data-view", "dv_1"], "/filters", [{"id": "s1"}]),
         (["check"], "/data/dataviews", {"content": 5}),
         (["check", "--data-view", "dv_1"], "/data/dataviews/dv_1/metrics", {"content": 5}),
         (["check", "--data-view", "dv_1"], "/data/dataviews/dv_1", [1]),
@@ -2082,7 +2082,7 @@ def test_ids_and_names_of_another_type_do_not_stop_the_lists(cfg, capsys):
     assert main(["dataviews", "--config", str(cfg)], client_factory=factory) == 0
     assert capsys.readouterr().out.splitlines()[-1].split() == ["dv_1"]
     assert (
-        main(["filters", "--config", str(cfg), "--data-view", "dv_1"], client_factory=factory) == 0
+        main(["segments", "--config", str(cfg), "--data-view", "dv_1"], client_factory=factory) == 0
     )
     assert capsys.readouterr().out.splitlines()[-1].split() == ["s1", "Seg"]
 
@@ -2325,16 +2325,16 @@ def test_a_failed_sign_in_keeps_the_profile_folder(tmp_path, capsys):
 # ---- options that do not go together -------------------------------------------------
 
 
-def test_filter_with_run_in_alerts_is_a_wrong_option(tmp_path, capsys):
+def test_segment_with_run_in_alerts_is_a_wrong_option(tmp_path, capsys):
     db = tmp_path / "t.duckdb"
     with pytest.raises(SystemExit) as stop:
-        main(["alerts", "--db", str(db), "--run", "1", "--filter", "s1"])
+        main(["alerts", "--db", str(db), "--run", "1", "--segment", "s1"])
     assert stop.value.code == 2
     err = capsys.readouterr().err
     assert "usage: chd alerts" in err
     assert err.endswith(
-        "error: --filter works only with --data-view or --all-data-views. The run that --run names "
-        "already has its filter.\n"
+        "error: --segment works only with --data-view or --all-data-views. The run that --run names "
+        "already has its segment.\n"
     )
     assert not db.exists()
 
@@ -2393,7 +2393,7 @@ def test_the_profile_help_of_a_command_that_does_not_sign_in_names_only_the_data
     assert "--db wins over it" in text
 
 
-@pytest.mark.parametrize("command", ["check", "dataviews", "filters"])
+@pytest.mark.parametrize("command", ["check", "dataviews", "segments"])
 def test_the_profile_help_of_a_command_without_a_database_names_only_the_credential(command):
     text = _profile_help(command)
     assert "~/.cja/orgs/NAME/config.json" in text and "database" not in text
@@ -2574,7 +2574,7 @@ def test_alerts_for_refuses_an_unknown_kind(tmp_path, cfg, capsys):
 
 
 def _refuses_dimensions(body):
-    """CJA's answer on a data view that refuses the filter that counts a dimension."""
+    """CJA's answer on a data view that refuses the segment that counts a dimension."""
     refused = {i: "unauthorized_segment" for i, d in enumerate(exists_dims(body)) if d}
     return trend_response(body, column_errors=refused)
 
@@ -2600,7 +2600,7 @@ def test_check_says_when_dimensions_can_be_counted(cfg, capsys):
     assert code == 0
 
 
-def test_check_says_when_the_filter_test_fails(cfg, capsys):
+def test_check_says_when_the_segment_test_fails(cfg, capsys):
     def fails(body):
         if exists_dims(body)[0]:
             raise ApiError(500, "down", None)
@@ -2620,7 +2620,7 @@ def test_run_warns_when_dimensions_are_refused(tmp_path, cfg, capsys):
     code = main([*argv, "--out", str(tmp_path / "o")], client_factory=lambda c: fake)
     out = capsys.readouterr().out
     n = len(custom_dims())
-    assert f"Warning: Adobe refused the filter for {n} dimensions." in out
+    assert f"Warning: Adobe refused the segment for {n} dimensions." in out
     assert code == EXIT_CODES["partial"]
 
 

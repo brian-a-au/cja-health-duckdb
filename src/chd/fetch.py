@@ -111,7 +111,7 @@ DEFAULT_WORKERS = 8
 @dataclass
 class RunOptions:
     data_view_id: str
-    filter_id: str | None = None
+    segment_id: str | None = None
     today: date | None = None
     dimension: str = "variables/page"
     metric: str = "metrics/occurrences"
@@ -140,7 +140,7 @@ def _tool_version() -> str:
 # The standard dimension whose items are the IDs of the datasets. The daily events of each
 # dataset are Occurrences with a breakdown filter on one item. A live check on 2026-12-15
 # showed that the sums of the datasets equal the total of Occurrences, also on a data view
-# that refused the exists filter.
+# that refused the exists segment.
 DATASET_DIMENSION = "variables/platformdatasetid"
 # The most datasets a run counts. A connection rarely has more.
 DATASET_LIMIT = 200
@@ -242,41 +242,41 @@ def probe_anomaly(
     data_view_id: str,
     window: RunWindow,
     column: Column,
-    filter_id: str | None = None,
+    segment_id: str | None = None,
 ) -> bool:
     """One trend request with anomaly detection. False only on invalid_access.
 
     Any other ApiError or network error is raised; callers decide how to report it.
     """
-    allowed, _answer = _probe(client, data_view_id, window, column, filter_id)
+    allowed, _answer = _probe(client, data_view_id, window, column, segment_id)
     return allowed
 
 
-# The code that CJA gives a column whose filter it refused, e.g., the filter that counts a
+# The code that CJA gives a column whose segment it refused, e.g., the segment that counts a
 # dimension. A live check on 2026-12-15 found a data view that refused it for every dimension,
 # while the same credential could use it on other data views.
-FILTER_REFUSED = "unauthorized_segment"
+SEGMENT_REFUSED = "unauthorized_segment"
 
 
-def probe_filter(client: Any, data_view_id: str, window: RunWindow, column: Column) -> bool:
-    """One trend request for a dimension, which needs a filter. False when CJA refuses it.
+def probe_segment(client: Any, data_view_id: str, window: RunWindow, column: Column) -> bool:
+    """One trend request for a dimension, which needs a segment. False when CJA refuses it.
 
     Any ApiError or network error is raised; callers decide how to report it.
     """
     body = trend_body(data_view_id, window.trend_range(), [column], None, False)
     _values, errors = parse_trend(client.post_report(body), [column])
-    return not any(e.error_code == FILTER_REFUSED for e in errors)
+    return not any(e.error_code == SEGMENT_REFUSED for e in errors)
 
 
 def _probe(
-    client: Any, data_view_id: str, window: RunWindow, column: Column, filter_id: str | None
+    client: Any, data_view_id: str, window: RunWindow, column: Column, segment_id: str | None
 ) -> tuple[bool, Any]:
     """probe_anomaly, with Adobe's answer when anomaly detection is allowed.
 
     The request is the one that a trend batch of this column alone would send, so a run
     stores the answer and does not ask for the column again.
     """
-    body = trend_body(data_view_id, window.trend_range(), [column], filter_id, True)
+    body = trend_body(data_view_id, window.trend_range(), [column], segment_id, True)
     try:
         answer = client.post_report(body)
     except ApiError as e:
@@ -354,7 +354,7 @@ def run_fetch(
     run_id = store.create_run(
         opts.data_view_id,
         data_view_name(data_view, opts.data_view_id),
-        opts.filter_id,
+        opts.segment_id,
         today,
         zone,
         _tool_version(),
@@ -423,7 +423,7 @@ def _run(
     rest = columns
     if columns:
         try:
-            allowed, answer = _probe(client, opts.data_view_id, window, columns[0], opts.filter_id)
+            allowed, answer = _probe(client, opts.data_view_id, window, columns[0], opts.segment_id)
         except (ApiError, SignInUnavailable, requests.RequestException) as e:
             anomaly = False
             issue("permissions", None, "anomaly_probe_failed", _probe_failed_message(e))
@@ -438,7 +438,7 @@ def _run(
                 issue("permissions", None, "anomaly_not_allowed", ANOMALY_MESSAGE)
 
     progress("Anomaly detection is allowed." if anomaly else "Anomaly detection is not available.")
-    data_view_id, seg = opts.data_view_id, opts.filter_id
+    data_view_id, seg = opts.data_view_id, opts.segment_id
     pair = store.add_pair(
         run_id,
         opts.dimension,
@@ -549,7 +549,7 @@ def _dataset_columns(
         window.trend_range(),
         DATASET_DIMENSION,
         "metrics/occurrences",
-        opts.filter_id,
+        opts.segment_id,
         DATASET_LIMIT,
     )
     try:
@@ -669,7 +669,7 @@ def add_pair(
     metric_type: str | None = None,
     progress: Callable[[str], None] = _quiet,
 ) -> tuple[int, int]:
-    """Fetch one more pair for a stored run, for the same data view, filter and dates.
+    """Fetch one more pair for a stored run, for the same data view, segment and dates.
 
     Returns the pair number and how many problems it had. The status of the run then follows
     the issues it holds, as _status_after_pair says: e.g., a run that was "ok" becomes
@@ -714,7 +714,7 @@ def add_pair(
                 pool,
                 client,
                 run["data_view_id"],
-                run["filter_id"],
+                run["segment_id"],
                 window,
                 anomaly,
                 dimension,

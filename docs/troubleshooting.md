@@ -46,7 +46,7 @@ In both cases, wait a few minutes and try again. Between the tries, the tool wai
 
 - **"No dimensions or metrics of this data view are visible to this credential"** means the product profile hides them. Add the data view's dimensions and metrics to the product profile.
 - **"Anomaly detection: not allowed"** means the product profile does not allow anomaly detection. Runs still work, but the report has no expected values and no anomaly flags.
-- **"Dimension counts: not allowed"** means that Adobe refused the filter that chd sends to count a dimension. A run then checks the metrics of the data view but none of its dimensions. The product profile that gives the credential this data view may lack the Segment Creation permission, under Reporting Tools in the Adobe Admin Console. CJA now calls filters segments. A live check found this on one data view, while the same credential could count the dimensions of other data views. A credential can be in several product profiles, and each one has its own permissions.
+- **"Dimension counts: not allowed"** means that Adobe refused the segment that chd sends to count a dimension. A run then checks the metrics of the data view but none of its dimensions. The product profile that gives the credential this data view may lack the Segment Creation permission, under Reporting Tools in the Adobe Admin Console. A live check found this on one data view, while the same credential could count the dimensions of other data views. A credential can be in several product profiles, and each one has its own permissions.
 - **"could not be tested"** means the test request failed, e.g., because of a network problem. Run the check again.
 
 In both cases, a run stores no expected values and no flags from Adobe. The report can still flag unusual values with a local anomaly method, which chd computes from the run's own daily values and which needs no permission in Adobe. Give the option to the run, e.g., `chd run --data-view my_data_view --anomaly-method weekday-median`. For a run that is already stored, write its report again, e.g., `chd render --run 3 --anomaly-method weekday-median`. This makes no requests to Adobe. The local methods are simpler than Adobe's anomaly detection and will flag different days. For a component that grows or shrinks over the weeks, `weekday-trend` may suit it better. See [The report](report.md#anomaly-detection-methods).
@@ -55,7 +55,7 @@ See [Configuration](configuration.md#permissions) for the full list of permissio
 
 ## Fewer components than last time
 
-After each run, the tool compares the number of metrics and the number of dimensions with the run before it. That is the run of the same data view that was made last before this one and stored any components. The run number does not decide it, e.g., an old run that `chd import` gave a higher number is not the run before. That run can have another filter. If any of them fell by more than 20 percent, the run output and the report show a warning.
+After each run, the tool compares the number of metrics and the number of dimensions with the run before it. That is the run of the same data view that was made last before this one and stored any components. The run number does not decide it, e.g., an old run that `chd import` gave a higher number is not the run before. That run can have another segment. If any of them fell by more than 20 percent, the run output and the report show a warning.
 
 Data did not stop. This run simply cannot see the missing components, so the report does not check them. The usual cause is one of these:
 
@@ -67,7 +67,7 @@ Data did not stop. This run simply cannot see the missing components, so the rep
 A run that finished with status "partial" lists what it could not read. `chd run` and `chd individual` exit with 3 in that case. Common causes:
 
 - **"Some metrics or dimensions are not visible to this credential."** The product profile hides those components. The list under the heading names them.
-- **"Adobe refused the filter that counts some dimensions, so they were not checked."** See [Limited access](#limited-access). `chd run` prints a warning with the number of these dimensions.
+- **"Adobe refused the segment that counts some dimensions, so they were not checked."** See [Limited access](#limited-access). `chd run` prints a warning with the number of these dimensions.
 - **"Some parts of the Individual Component Summary came back empty."** The product profile may hide the chosen dimension, or it had no data.
 - **"Some requests failed because of network problems."** Running again may fix it.
 - **"Some requests failed because Adobe's sign-in service had a temporary problem."** The tool signs in again when its token runs out. Adobe's sign-in service answered with a temporary error 3 times. Running again may fix it.
@@ -173,10 +173,10 @@ A run that stopped in another way, e.g., because you closed the window, keeps th
 
 `chd alerts` reads only runs that ended "ok" or "partial". It says so in these cases:
 
-- **"holds no finished run of"**: the database has no run of that data view ID that ended "ok" or "partial", with the filter you chose or, without `--filter`, without a filter. Check the ID with `chd runs`. `chd alerts` takes the ID, not the name, and the case must match. The command still prints the alerts of the other data views, and exits with 1. With `--all-data-views`, the message says that the database holds no finished run with that filter or without one.
+- **"holds no finished run of"**: the database has no run of that data view ID that ended "ok" or "partial", with the segment you chose or, without `--segment`, without a segment. Check the ID with `chd runs`. `chd alerts` takes the ID, not the name, and the case must match. The command still prints the alerts of the other data views, and exits with 1. With `--all-data-views`, the message says that the database holds no finished run with that segment or without one.
 - **"so it has no alerts"**: the run that `--run` names ended "failed". Choose another run.
 - **"so its alerts are not complete"**: the run that `--run` names is still marked "running". Wait for it to finish, or see [A run stays "running"](#a-run-stays-running).
-- **"--filter works only with --data-view or --all-data-views"**: `--run` already names one run, with its own filter. Leave out `--filter`. The command exits with 2 and prints its usage, as for any wrong option.
+- **"--segment works only with --data-view or --all-data-views"**: `--run` already names one run, with its own segment. Leave out `--segment`. The command exits with 2 and prints its usage, as for any wrong option.
 
 ## Email and Slack alerts
 
@@ -186,7 +186,7 @@ These messages come from `chd alerts` and from the example scripts [`send_alerts
 - **"--test needs SMTP_HOST, MAIL_FROM and MAIL_TO"**: the email script needs these three settings to send a test message. The message names the ones that are missing. See [Email alerts](email-alerts.md#step-by-step).
 - **"Sending needs MAIL_FROM and MAIL_TO when SMTP_HOST is set"**: the email script sends only to an address that you set. The message names the settings that are missing. Set them, or leave out `SMTP_HOST` to write `alerts.eml` instead. The script exits with 1. See [Email alerts](email-alerts.md#step-by-step).
 - **"--test needs SLACK_WEBHOOK_URL"**: set the webhook URL of the channel. See [Slack alerts](slack-alerts.md#make-a-webhook).
-- **"There is no finished run of ... in the database"**: you gave the scripts a data view ID that has no run that ended "ok" or "partial". With `--filter`, the line says "with the filter" and the filter ID, and the run must have that filter. The email or the Slack message is then a warning, not an all-clear, also with `--always`. The scripts send the warning also when no data view has alerts, and also without `--always`. They then exit with 1. Check the ID with `chd runs`.
+- **"There is no finished run of ... in the database"**: you gave the scripts a data view ID that has no run that ended "ok" or "partial". With `--segment`, the line says "with the segment" and the segment ID, and the run must have that segment. The email or the Slack message is then a warning, not an all-clear, also with `--always`. The scripts send the warning also when no data view has alerts, and also without `--always`. They then exit with 1. Check the ID with `chd runs`.
 - **"must hold only ASCII characters"**: the mail login of the email script takes only ASCII characters, which are the English letters without accents, the digits and the usual signs, and `SMTP_USER` or `SMTP_PASSWORD` holds another one, e.g., `ä`. The line holds no part of the password. Ask the mail provider for a password without such letters, e.g., an app password. The script exits with 1.
 - **"The mail server does not offer STARTTLS"**: the email script turns on encryption with STARTTLS, and the server on `SMTP_HOST` and `SMTP_PORT` does not offer it. Check the port. Port 465 does not work. Use 587. The script exits with 1.
 - **"The mail server does not offer a login (AUTH)"**: `SMTP_USER` is set, but the server does not take a login. Leave out `SMTP_USER` and `SMTP_PASSWORD` when the server needs no login, e.g., a relay on the local network. The script exits with 1.

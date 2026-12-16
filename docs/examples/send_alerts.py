@@ -1,10 +1,10 @@
 """Email the latest alerts for one or more data views.
 
 Usage:
-    uv run python docs/examples/send_alerts.py DATABASE DATA_VIEW [DATA_VIEW ...] [--filter ID]
+    uv run python docs/examples/send_alerts.py DATABASE DATA_VIEW [DATA_VIEW ...] [--segment ID]
         [--threshold 0.30] [--spike-threshold 0.50]
         [--anomaly-method adobe] [--anomaly-sensitivity normal] [--new-only] [--always]
-    uv run python docs/examples/send_alerts.py DATABASE --all [--filter ID]
+    uv run python docs/examples/send_alerts.py DATABASE --all [--segment ID]
     uv run python docs/examples/send_alerts.py --test
 
 It needs chd from the package cja-health-duckdb. Run it from a clone of the
@@ -15,7 +15,7 @@ anomaly methods and the variables below.
 The script looks for chd in the Python that runs it first, then for the chd program on PATH.
 
 It reads the latest run of each data view that ended "ok" or "partial". It takes data view IDs
-and a filter ID, not names. It builds one HTML email with a plain text part, with one section
+and a segment ID, not names. It builds one HTML email with a plain text part, with one section
 for each data view that has alerts, a warning or a data-view-wide event. It sends nothing on a day
 without alerts unless --always asks for it. Each section lists the alerts that are new on the
 day first, and says since when each alert has held, e.g., "since 2026-11-04, 8 days".
@@ -27,7 +27,7 @@ on 2026-11-11", and lists only the first 5 alerts of the event. The other alerts
 "Other alerts". The subject still counts every alert.
 
 --all uses every data view that has a finished run in the database.
-Without --filter it uses the latest runs without a filter. --threshold is the large drop
+Without --segment it uses the latest runs without a segment. --threshold is the large drop
 percent as a share, e.g., 0.30 for 30 percent, the default. --spike-threshold is the large spike
 percent as a share, e.g., 0.50 for 50 percent, the default. The script gives them to chd alerts
 as the exact percent, e.g., 0.275 as 27.5.
@@ -52,7 +52,7 @@ of its section, e.g., when the runs after it failed. The section is sent also wh
 has no alerts, and the script then exits with 1.
 
 A data view ID that has no finished run gets a warning, also when no data view has alerts and
-without --always. The script then exits with 1. With --filter, the email names the filter.
+without --always. The script then exits with 1. With --segment, the email names the segment.
 
 --always sends a short all-clear message when there are no alerts, so that a day without an
 email means that the job did not run. --test sends a test message to check the mail settings.
@@ -216,7 +216,7 @@ def _parser() -> argparse.ArgumentParser:
         default="0.50",
         help="The large spike percent as a share, up to 2 (default 0.50).",
     )
-    p.add_argument("--filter", help="Use the latest runs with this filter ID.")
+    p.add_argument("--segment", help="Use the latest runs with this segment ID.")
     # chd alerts checks these two, and reads the variables when they are not given.
     p.add_argument(
         "--anomaly-method",
@@ -269,8 +269,8 @@ def _chd_options(args: argparse.Namespace) -> list[str]:
     if args.all:
         options.append("--all-data-views")
     options += [f"--data-view={data_view_id}" for data_view_id in args.data_view_ids]
-    if args.filter is not None:
-        options.append(f"--filter={args.filter}")
+    if args.segment is not None:
+        options.append(f"--segment={args.segment}")
     if args.anomaly_method is not None:
         options.append(f"--anomaly-method={args.anomaly_method}")
     if args.anomaly_sensitivity is not None:
@@ -346,23 +346,23 @@ def _table(rows: list[tuple]) -> tuple[list[str], str]:
     return text, f"<table style='border-collapse:collapse'><tr>{th}</tr>{trs}</table>"
 
 
-def _filter(filter_id: str | None) -> str:
-    """The words that name the filter after a data view, e.g., ", filter s300_x", or nothing."""
-    return f", filter {filter_id}" if filter_id else ""
+def _segment(segment_id: str | None) -> str:
+    """The words that name the segment after a data view, e.g., ", segment s300_x", or nothing."""
+    return f", segment {segment_id}" if segment_id else ""
 
 
-def _before_on(filter_id: str | None) -> str:
-    """The words that name the filter before "on" and a day, e.g., ", filter s300_x,"."""
-    return f"{_filter(filter_id)}," if filter_id else ""
+def _before_on(segment_id: str | None) -> str:
+    """The words that name the segment before "on" and a day, e.g., ", segment s300_x,"."""
+    return f"{_segment(segment_id)}," if segment_id else ""
 
 
-def missing_line(data_view_id: str, filter_id: str | None = None) -> str:
-    """The line for a data view that has no finished run in the database, with the filter of the
+def missing_line(data_view_id: str, segment_id: str | None = None) -> str:
+    """The line for a data view that has no finished run in the database, with the segment of the
     runs when there is one."""
-    if filter_id:
+    if segment_id:
         return (
-            f"There is no finished run of {data_view_id} with the filter {filter_id} in the database. "
-            "Check the data view ID and the filter ID, or run chd runs to list the runs."
+            f"There is no finished run of {data_view_id} with the segment {segment_id} in the database. "
+            "Check the data view ID and the segment ID, or run chd runs to list the runs."
         )
     return (
         f"There is no finished run of {data_view_id} in the database. Check the data view ID, or run "
@@ -399,7 +399,7 @@ def build(
     warnings: dict[str, tuple[str, str | None]] | None = None,
     new_only: bool = False,
     missing: list[str] | None = None,
-    filter_id: str | None = None,
+    segment_id: str | None = None,
 ) -> EmailMessage:
     """One email. Each section is (data_view_id, data view name, alert rows), for a data view with alerts, a
     warning or a data-view-wide event. flagged_by is the sentence that names the anomaly method.
@@ -407,13 +407,13 @@ def build(
     section with events starts with each event and its first EVENT_SHOWN alerts, and then
     lists the other alerts. warnings gives the day of the alerts of each data view by its data_view_id, and
     the warning of chd alerts for an old run, or None. new_only says that the rows hold only the
-    new alerts. missing names the data views that have no finished run. filter is the filter
+    new alerts. missing names the data views that have no finished run. segment is the segment
     ID of the runs, or None."""
     events = events or {}
     warnings = warnings or {}
     total = sum(len(rows) for _, _, rows in sections)
     new = "new " if new_only else ""
-    seg = _filter(filter_id)
+    seg = _segment(segment_id)
     if total == 0 and not (missing or any(w for _day, w in warnings.values())):
         # With new_only: only data view events that hold since an earlier day.
         subject = (
@@ -431,7 +431,7 @@ def build(
         )
     elif len(sections) == 1:
         data_view_id, _name, rows = sections[0]
-        where = f"{data_view_id}{_before_on(filter_id)}"
+        where = f"{data_view_id}{_before_on(segment_id)}"
         subject = f"{total} {new}CJA Health alerts for {where} on {rows[0][-1]}"
     else:
         subject = f"{total} {new}CJA Health alerts for {len(sections)} data views{seg}"
@@ -443,7 +443,7 @@ def build(
     text = [subject, "", rules, ""]
     parts = [f"<p>{html.escape(subject)}. {html.escape(rules, quote=False)}</p>"]
     for data_view_id in missing or []:
-        line = missing_line(data_view_id, filter_id)
+        line = missing_line(data_view_id, segment_id)
         text += [line, ""]
         parts.append(f"<p><b>Warning:</b> {html.escape(line)}</p>")
     for data_view_id, name, rows in sections:
@@ -502,13 +502,13 @@ def all_clear(
     runs: list[dict],
     new_only: bool,
     missing: list[str] | None = None,
-    filter_id: str | None = None,
+    segment_id: str | None = None,
 ) -> EmailMessage:
     """The short email for a day without alerts, with one line for each data view. A data view in
     missing has no finished run, so the email is then a warning and not an all-clear. runs may
-    then be empty. filter is the filter ID of the runs, or None."""
+    then be empty. segment is the segment ID of the runs, or None."""
     new = "new " if new_only else ""
-    seg = _filter(filter_id)
+    seg = _segment(segment_id)
     missing = missing or []
     if len(missing) == 1:
         subject = f"CJA Health warning for {missing[0]}{seg}"
@@ -517,9 +517,9 @@ def all_clear(
     else:
         where = runs[0]["data_view_id"] if len(runs) == 1 else f"{len(runs)} data views"
         subject = f"No {new}CJA Health alerts for {where}{seg}"
-    lines = [missing_line(data_view_id, filter_id) for data_view_id in missing] + [
+    lines = [missing_line(data_view_id, segment_id) for data_view_id in missing] + [
         f"No {new}alerts for {run['data_view_name'] or run['data_view_id']} ({run['data_view_id']})"
-        f"{_before_on(filter_id)} on {run['day']}."
+        f"{_before_on(segment_id)} on {run['day']}."
         for run in runs
     ]
     return _message(
@@ -741,8 +741,8 @@ def main(argv: list[str]) -> int:
     stale = any(run.get("stale") for run in runs)
     sent = False
     missing = _missing(args, runs)
-    # Every run of chd alerts has the filter of --filter, so the first run names it.
-    filter_id = runs[0].get("filter_id") if runs else args.filter
+    # Every run of chd alerts has the segment of --segment, so the first run names it.
+    segment_id = runs[0].get("segment_id") if runs else args.segment
     if sections:
         first = runs[0]
         said = _flagged_by(first["method"], first["method_name"], first["sensitivity"])
@@ -755,7 +755,7 @@ def main(argv: list[str]) -> int:
             warnings,
             args.new_only,
             missing,
-            filter_id,
+            segment_id,
         )
         count = sum(len(rows) for _, _, rows in sections)
         if count:
@@ -770,7 +770,7 @@ def main(argv: list[str]) -> int:
     elif missing or (runs and args.always):
         # A data view without a finished run gets its warning also without --always.
         what = _warnings(len(missing)) if missing else "the all-clear message"
-        if not _send(all_clear(runs, args.new_only, missing, filter_id), what):
+        if not _send(all_clear(runs, args.new_only, missing, segment_id), what):
             return 1
         sent = True
     elif runs:

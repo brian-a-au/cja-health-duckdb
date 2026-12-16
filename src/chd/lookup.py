@@ -1,4 +1,4 @@
-"""List data views and filters, and turn a name into an ID."""
+"""List data views and segments, and turn a name into an ID."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ from chd.text import inert
 
 PAGE_SIZE = 1000
 
-# The shape of a filter ID, e.g., s300_5f1a2b9c: "s", the company's number, "_" and letters or
+# The shape of a segment ID, e.g., s300_5f1a2b9c: "s", the company's number, "_" and letters or
 # digits.
-FILTER_ID = re.compile(r"s[0-9]+_[0-9A-Za-z]+")
+SEGMENT_ID = re.compile(r"s[0-9]+_[0-9A-Za-z]+")
 
 
 def _text(value: Any) -> str:
@@ -46,13 +46,13 @@ def list_data_views(client: Any) -> list[dict]:
     return sorted((r for r in out if r["id"]), key=lambda r: (r["name"].lower(), r["id"]))
 
 
-def list_filters(client: Any, data_view_id: str) -> list[dict]:
-    """The filters the credential can use with this data view, shared ones included, by name."""
+def list_segments(client: Any, data_view_id: str) -> list[dict]:
+    """The segments the credential can use with this data view, shared ones included, by name."""
     rows = _all_pages(
         client,
         "/filters",
         {"dataIds": data_view_id, "includeType": "all"},
-        "the list of filters",
+        "the list of segments",
     )
     out = [{"id": _text(r.get("id")), "name": _text(r.get("name"))} for r in rows]
     return sorted((r for r in out if r["id"]), key=lambda r: (r["name"].lower(), r["id"]))
@@ -86,14 +86,14 @@ def resolve_data_view(client: Any, value: str, data_views: list[dict] | None = N
     return _pick(value, rows, "data view", "Run chd dataviews to list them.")
 
 
-def resolve_filter(client: Any, data_view_id: str, value: str) -> str:
-    """A filter ID from an ID or a name.
+def resolve_segment(client: Any, data_view_id: str, value: str) -> str:
+    """A segment ID from an ID or a name.
 
-    A value with the shape of a filter ID that the list does not hold goes through unchanged,
-    because the list may leave out a filter that the credential can still use.
+    A value with the shape of a segment ID that the list does not hold goes through unchanged,
+    because the list may leave out a segment that the credential can still use.
     """
-    hint = f"Run chd filters --data-view {inert(data_view_id)} to list them."
-    return _pick(value, list_filters(client, data_view_id), "filter", hint, FILTER_ID)
+    hint = f"Run chd segments --data-view {inert(data_view_id)} to list them."
+    return _pick(value, list_segments(client, data_view_id), "segment", hint, SEGMENT_ID)
 
 
 _PREFIX = {"dimension": "variables/", "metric": "metrics/"}

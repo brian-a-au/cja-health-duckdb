@@ -40,7 +40,7 @@ _CHOOSE_DB = "Choose another file with --db."
 # The version of the export folder's own form: the file names and the manifest's keys.
 EXPORT_FORMAT = 1
 # The columns that tell whether two files hold the same run.
-SAME_RUN = ("data_view_id", "filter_id", "today", "started_at")
+SAME_RUN = ("data_view_id", "segment_id", "today", "started_at")
 
 
 @dataclass

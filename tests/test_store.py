@@ -424,7 +424,7 @@ def test_latest_runs_view(tmp_path):
     c = _fill(s, "dv_2")
     running = s.create_run("dv_2", "N", "seg", date(2026, 11, 7), "UTC", "0.1")
     rows = s.con.execute("select run_id from latest_runs order by run_id").fetchall()
-    # One per data view and filter; a run still marked running is never the latest.
+    # One per data view and segment; a run still marked running is never the latest.
     assert rows == [(b,), (c,)] and a not in rows and running not in rows
 
 
@@ -569,7 +569,7 @@ def test_older_views_are_replaced_on_a_write_open(tmp_path, setup):
     # The stored runs are kept, and they now follow the new rules.
     assert [r["run_id"] for r in s.list_runs()] == [other, rid]
     assert _alerts(s.con, rid) == [("dropped to zero",)]
-    # Each run is the latest of its own filter.
+    # Each run is the latest of its own segment.
     assert s.con.execute("select run_id from latest_runs order by run_id").fetchall() == [
         (rid,),
         (other,),
@@ -625,7 +625,7 @@ def test_failed_views_update_keeps_the_old_views(tmp_path, monkeypatch):
 
 # The SHA-256 of sql/views.sql. When you change views.sql, raise VIEWS_VERSION in store.py and
 # put the new hash here.
-VIEWS_SHA256 = "c1add3edd3c5b9d176512865d322c09ee818f7ca7c3941624e6c41183b6744df"
+VIEWS_SHA256 = "9e3e05337c2f557013b5fd7899bb8060b9fc6f4fa01a965daba24c68a40ab832"
 
 
 def test_views_version_is_raised_when_views_sql_changes():

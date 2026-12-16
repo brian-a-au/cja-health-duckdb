@@ -24,7 +24,7 @@
   <dl class="facts">
     <div><dt>Data view</dt><dd>{{ run.data_view_name or run.data_view_id }} <span class="muted">({{ run.data_view_id }})</span></dd></div>
     <div><dt>Individual component</dt><dd>{{ individual_label }}</dd></div>
-    <div><dt>Filter</dt><dd>{% if run.filter_id %}{{ run.filter_id }}{% else %}None (all events){% endif %}</dd></div>
+    <div><dt>Segment</dt><dd>{% if run.segment_id %}{{ run.segment_id }}{% else %}None (all events){% endif %}</dd></div>
     <div><dt>Anomaly detection</dt><dd>{{ anomaly.title }}{% if method_note %} <span class="muted">({{ method_note }})</span>{% endif %}</dd></div>
     <div><dt>Run date</dt><dd>{{ run.today }} <span class="muted">(data view time zone {{ run.timezone }})</span></dd></div>
     <div><dt>Run time</dt><dd>{% if run.started_at %}{{ run.started_at[:16] | replace("T", " ") }} <span class="muted">(time on the computer that ran it)</span>{% if run.duration %}<br>Took {{ run.duration }}{% endif %}{% else %}Unknown{% endif %}</dd></div>
@@ -253,7 +253,7 @@
   </details>
   <details class="fold history" open>
     <summary><h2 id="history-title">Earlier runs</h2></summary>
-    <p class="hint">The alerts on the last day of each run of this data view{% if run.filter_id %} and filter{% endif %} in the database, newest first, up to {{ history_runs }} runs. Every run is counted by the rules of this report, and large drops and spikes follow the sliders. Runs for later dates are not listed.</p>
+    <p class="hint">The alerts on the last day of each run of this data view{% if run.segment_id %} and segment{% endif %} in the database, newest first, up to {{ history_runs }} runs. Every run is counted by the rules of this report, and large drops and spikes follow the sliders. Runs for later dates are not listed.</p>
     <div id="history"></div>
   </details>
 </section>

@@ -32,15 +32,15 @@ The tests must pass on Python 3.12, 3.13 and 3.14 on Linux, and on Python 3.14 o
 
 | Path | What it does |
 |---|---|
-| `src/chd/cli.py` | The `chd` command: `check`, `config`, `dataviews`, `filters`, `run`, `individual`, `render`, `alerts`, `runs`, `prune`, `export`, `import` |
+| `src/chd/cli.py` | The `chd` command: `check`, `config`, `dataviews`, `segments`, `run`, `individual`, `render`, `alerts`, `runs`, `prune`, `export`, `import` |
 | `src/chd/config.py` | Reads the credential from the first source in the order of the Adobe credentials standard: `--profile` or `--config`, `CJA_PROFILE`, the variables, a `.env` file, `./config.json`. `find()` also gives the sources, the notices and the warning for a file that others can read. `mask_client_id()` is the only way to show a client ID. `error_line()` gives the line `Error [code]: message` for an error that stops the lookup, and `tests/test_error_line.py` checks it. `notice_line()` gives the line `Notice [code]: message` for a notice, and `tests/test_notice_line.py` checks it |
 | `src/chd/api/auth.py` | OAuth Server-to-Server sign-in, with a plain message for each way it can fail. Sign-in ends with one `GET /data/dataviews?limit=1`, which shows whether the credential can reach CJA |
 | `src/chd/api/client.py` | The only HTTP client for Adobe: retries, backoff, and one sign-in renewal across threads |
 | `src/chd/api/reports.py` | Builds report request bodies and parses responses. A body names the data view in `dataId` |
 | `src/chd/dates.py` | Every date a run uses: today, yesterday, the week, the baseline and the 92 days of trends |
-| `src/chd/catalog.py` | Decides which components a run checks and how each is counted. It tags each component with its source (`standard`, `event`, `summary`, `derived`, `lookup`, `profile`), decides whether it can raise alerts, and puts it in a group by dataset and kind. A dimension is counted as Occurrences with an exists filter. Its tests use the synthetic fixture `tests/fixtures/dataview_components.json` |
+| `src/chd/catalog.py` | Decides which components a run checks and how each is counted. It tags each component with its source (`standard`, `event`, `summary`, `derived`, `lookup`, `profile`), decides whether it can raise alerts, and puts it in a group by dataset and kind. A dimension is counted as Occurrences with an exists segment. Its tests use the synthetic fixture `tests/fixtures/dataview_components.json` |
 | `src/chd/fetch.py` | One run: catalog, anomaly probe, batched trends, and Individual Component Summary pairs |
-| `src/chd/lookup.py` | Lists data views, filters, dimensions and metrics, and turns names into IDs |
+| `src/chd/lookup.py` | Lists data views, segments, dimensions and metrics, and turns names into IDs |
 | `src/chd/store.py`, `src/chd/sql/views.sql` | The DuckDB tables, views and the `alerts`, `data_view_events` and `anomaly_days` table macros |
 | `src/chd/transfer.py` | `chd export` and `chd import`: copies runs between files by column name, also from an older layout |
 | `src/chd/summary.py` | Turns a stored run into the data the page shows. Every number is computed in SQL |
