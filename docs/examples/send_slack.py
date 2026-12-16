@@ -401,8 +401,8 @@ def message(run: dict, rules: str, new_only: bool = False) -> dict:
     """The Slack message for one run with alerts, a warning or a data-view-wide event. chd alerts
     gives the new alerts first.
 
-    A warning of an old run comes first. Each data-view-wide event gets one line. A table lists the
-    other alerts, at most SHOWN. new_only says that the run holds only the new alerts. A run
+    A warning of an old run comes first. Each data-view-wide event gets one line, and so does each
+    dataset event after them. A table lists the other alerts, at most SHOWN. new_only says that the run holds only the new alerts. A run
     with a segment names it in the header, the note and the notification text."""
     alerts = run["alerts"]
     name = run["data_view_name"] or run["data_view_id"]
@@ -427,6 +427,9 @@ def message(run: dict, rules: str, new_only: bool = False) -> dict:
             # With new_only: the event holds since an earlier day.
             said += f" None of its alerts are new on {run['day']}."
         blocks.append({"type": "section", "text": _plain(said)})
+    # chd versions before the dataset events give no dataset_events.
+    for event in run.get("dataset_events") or []:
+        blocks.append({"type": "section", "text": _plain(f"Dataset event: {event['text']}")})
     others = [a for a in alerts if not events or a["event"] is None]
     if others:
         if events:

@@ -1815,3 +1815,33 @@ def test_the_email_lists_a_derived_field_under_its_source():
         "<td style='padding:4px 8px'>E. Also listed here, built from it: dropped to zero: D "
         "(metrics/d).</td>"
     ) in table
+
+
+DATASET_EVENT = {
+    "dataset_id": "ds_a",
+    "name": "Web events",
+    "type": "event",
+    "alerts": 3,
+    "components": 4,
+    "text": "3 of the 4 components of Web events (event dataset) that collected data and can "
+    "raise alerts had an alert on 2026-11-06.",
+}
+
+
+def test_the_email_gives_each_dataset_event_a_line(tmp_path, draft, monkeypatch):
+    mod = _load("send_alerts")
+    _fake_chd(monkeypatch, mod, [_json_run(alerts=[DROP], dataset_events=[DATASET_EVENT])])
+    assert mod.main(["db", "dv_1"]) == 0
+    text, page = _mail(tmp_path)
+    line = f"Dataset event: {DATASET_EVENT['text']}"
+    assert line in text.splitlines()
+    assert f"<p>{line}</p>" in page
+    # The alert is still listed after the line.
+    assert text.index(line) < text.index("- large drop: Big (metrics/event1)")
+
+
+def test_the_email_reads_the_json_of_a_chd_without_dataset_events(tmp_path, draft, monkeypatch):
+    mod = _load("send_alerts")
+    _fake_chd(monkeypatch, mod, [_json_run(alerts=[DROP])])
+    assert mod.main(["db", "dv_1"]) == 0
+    assert "Dataset event" not in _mail(tmp_path)[0]

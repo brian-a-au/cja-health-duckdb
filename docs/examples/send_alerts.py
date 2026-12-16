@@ -414,6 +414,7 @@ def build(
     new_only: bool = False,
     missing: list[str] | None = None,
     segment_id: str | None = None,
+    dataset_events: dict[str, list[dict]] | None = None,
 ) -> EmailMessage:
     """One email. Each section is (data_view_id, data view name, alert rows), for a data view with alerts, a
     warning or a data-view-wide event. flagged_by is the sentence that names the anomaly method.
@@ -422,8 +423,10 @@ def build(
     lists the other alerts. warnings gives the day of the alerts of each data view by its data_view_id, and
     the warning of chd alerts for an old run, or None. new_only says that the rows hold only the
     new alerts. missing names the data views that have no finished run. segment is the segment
-    ID of the runs, or None."""
+    ID of the runs, or None. dataset_events gives the dataset events of each data view by its
+    data_view_id. Each gets one line after the data-view-wide events."""
     events = events or {}
+    dataset_events = dataset_events or {}
     warnings = warnings or {}
     total = sum(len(rows) for _, _, rows in sections)
     new = "new " if new_only else ""
@@ -500,6 +503,10 @@ def build(
                 line = f"{left} not listed. chd alerts --every-alert lists them all."
                 text.append(line)
                 parts.append(f"<p>{html.escape(line, quote=False)}</p>")
+        for event in dataset_events.get(data_view_id, []):
+            said = f"Dataset event: {event['text']}"
+            text.append(said)
+            parts.append(f"<p>{html.escape(said, quote=False)}</p>")
         others = [r for r in rows if not mine or r[8] is None]
         if others:
             lines, table = _table(others)
@@ -739,6 +746,7 @@ def main(argv: list[str]) -> int:
         return 1
     sections = []
     events = {}
+    dataset_events = {}
     warnings = {}
     new = "new " if args.new_only else ""
     for run in runs:
@@ -749,6 +757,8 @@ def main(argv: list[str]) -> int:
                 (run["data_view_id"], run["data_view_name"] or run["data_view_id"], _rows(run))
             )
             events[run["data_view_id"]] = run.get("events", [])
+            # chd versions before the dataset events give no dataset_events.
+            dataset_events[run["data_view_id"]] = run.get("dataset_events") or []
             warnings[run["data_view_id"]] = (run["day"], run.get("warning"))
         if not run["alerts"]:
             print(f"No {new}alerts for {inert(run['data_view_id'])}.")
@@ -770,6 +780,7 @@ def main(argv: list[str]) -> int:
             args.new_only,
             missing,
             segment_id,
+            dataset_events,
         )
         count = sum(len(rows) for _, _, rows in sections)
         if count:

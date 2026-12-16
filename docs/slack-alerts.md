@@ -89,6 +89,8 @@ Slack does not show HTML, so the script cannot post the HTML table of the email.
 
 When a data view has a [data-view-wide event](duckdb.md#data_view_eventsrun-), the message has one line for the event below the rules, e.g., "Data-view-wide event: 356 of the 356 components that collected data had a value of 0 on 2026-11-11". Its alerts are not in the table. "Other alerts" and the table then list up to 10 alerts outside the event. `chd alerts --every-alert` lists every alert. See [Print the alerts with chd alerts](duckdb.md#print-the-alerts-with-chd-alerts).
 
+When most components of one dataset alerted, the message has one line for the [dataset event](duckdb.md#dataset_eventsrun-) after the data-view-wide events, e.g., "Dataset event: 12 of the 20 components of Web events (event dataset) that collected data and can raise alerts had an alert on 2026-11-11". The alerts of the dataset stay in the table. A chd version without dataset events gives no such line.
+
 The names of components come from Adobe. The script posts them as plain text, so Slack shows them as they are. A name cannot mention a channel, make a link or change the formatting.
 
 ## Make a webhook

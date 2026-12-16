@@ -779,3 +779,15 @@ def test_a_derived_field_is_named_in_the_cell_of_its_source(slack):
     payload = slack.message(_run([_alert(1, also=also)]), "Rules.")
     rows = [[c["text"] for c in row] for row in _tables(payload)[0]["rows"]]
     assert rows[1][1].endswith(". Also listed here, built from it: dropped to zero: D (metrics/d).")
+
+
+def test_each_dataset_event_gets_a_line(slack):
+    text = (
+        "3 of the 4 components of Web events (event dataset) that collected data and can raise "
+        "alerts had an alert on 2026-11-06."
+    )
+    event = {"dataset_id": "ds_a", "alerts": 3, "components": 4, "text": text}
+    payload = slack.message(_run([_alert(1)], dataset_events=[event]), "Rules.")
+    assert f"Dataset event: {text}" in _texts(payload)
+    # A run of a chd without dataset events has no such line.
+    assert not any("Dataset event" in t for t in _texts(slack.message(_run([_alert(1)]), "R.")))
