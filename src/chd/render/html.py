@@ -400,6 +400,7 @@ def render_html(view: dict[str, Any], render_command: str | None = None) -> str:
         min_sample=MIN_SAMPLE,
         suggested_method=SUGGESTED_METHOD,
         component_drops=view.get("component_drops", []),
+        renamed=view.get("renamed", []),
         left_out=view.get("left_out", []),
         change_alert_pct=round(view.get("change_alert", 0.3) * 100),
         spike_alert_pct=round(view.get("spike_alert", 0.5) * 100),

@@ -95,6 +95,7 @@ from chd.summary import (
     build_view,
     component_drops,
     duration_text,
+    renamed_components,
 )
 from chd.text import inert
 from chd.transfer import export_runs, import_runs
@@ -1174,6 +1175,14 @@ def _run_data_view(args: argparse.Namespace, client: Any, store: Store, data_vie
         for d in drops:
             print(f"  {d['message']}")
         print(DROP_CAUSE)
+    renamed = renamed_components(store, run_id)
+    if renamed:
+        n = len(renamed)
+        has = "1 component has" if n == 1 else f"{n} components have"
+        print(
+            f"Notice: {has} a new ID since run {renamed[0]['previous_run']}. The report lists "
+            f"{'it' if n == 1 else 'them'}."
+        )
     return status
 
 

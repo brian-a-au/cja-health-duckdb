@@ -132,6 +132,16 @@
     </ul>
   </details>
   {% endif %}
+  {% if renamed %}
+  <details class="left-out" id="renamed">
+    <summary>{{ "1 component has" if renamed | length == 1 else (renamed | length) ~ " components have" }} a new ID since run {{ renamed[0].previous_run }}. The history of each was read under its new ID, so it did not restart.</summary>
+    <ul class="issue-items">
+      {% for c in renamed %}
+      <li>{{ c.name }} ({{ c.kind }}): <code>{{ c.old_id }}</code> is now <code>{{ c.component_id }}</code>{% if c.old_name != c.name %}. Its name was {{ c.old_name }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
 </section>
 
 <nav class="tabs" role="tablist" aria-label="Report sections">

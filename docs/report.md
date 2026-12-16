@@ -261,6 +261,8 @@ It also shows a warning when the run sees far fewer metrics or dimensions than t
 
 When `--include` or `--exclude` left components out of the run, the status section says how many. Open the line to see the name, ID and kind of each one. This is not a problem, so the section can still say "No problems".
 
+An admin can change the ID of a component in the data view. When a component has a new ID since the run before, the status section says how many, e.g., "1 component has a new ID since run 4." Open the line to see the old ID and the new one of each, and the old name when it changed too. The run before is the last run of the same data view that stored components. A new ID is matched to a gone ID when both have the same kind and schema path, and no other new or gone component has them. A component that `--include` or `--exclude` left out of either run is never matched. Each run reads all 92 days of each component under its current ID, so the history of a renamed component does not restart. `chd run` prints a notice with the number. This is not a problem either.
+
 ## Components Summary
 
 This tab shows every metric and every dimension of the data view. The groups go by dataset first and by kind second, e.g., "Metrics from Web events (event dataset)". The standard metrics and dimensions come first. Then come the event, summary, lookup and profile datasets, each by name, the derived fields, and the components of more than one dataset. See [What a run checks](usage.md#what-a-run-checks).
