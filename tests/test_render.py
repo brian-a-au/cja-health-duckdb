@@ -401,9 +401,9 @@ def test_write_report_file_name(tmp_path):
     assert path.read_text(encoding="utf-8") == render_html(v)
 
 
-def test_write_report_names_the_filter(tmp_path):
+def test_write_report_names_the_segment(tmp_path):
     v = sample_view()
-    v["run"]["filter_id"] = "s300000_5a1b"
+    v["run"]["segment_id"] = "s300000_5a1b"
     path = write_report(v, tmp_path)
     assert path.name == f"chd_luma.prod_s300000_5a1b_2026-11-07_run{v['run']['id']}.html"
 
@@ -756,11 +756,11 @@ def test_a_normal_run_says_yesterday():
     assert WEEK_NOTE in html
 
 
-def test_earlier_runs_hint_names_the_filter():
+def test_earlier_runs_hint_names_the_segment():
     v = sample_view()
-    v["run"]["filter_id"] = "seg1"
-    assert "of this data view and filter in the database" in render_html(v)
-    v["run"]["filter_id"] = None
+    v["run"]["segment_id"] = "seg1"
+    assert "of this data view and segment in the database" in render_html(v)
+    v["run"]["segment_id"] = None
     html = render_html(v)
     assert "of this data view in the database, newest first, up to 30 runs." in html
 

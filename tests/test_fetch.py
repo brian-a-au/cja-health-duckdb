@@ -434,9 +434,9 @@ def test_fetch_catalog_reads_every_page_of_a_component_list():
     assert [c.id for c in catalog] == ["metrics/m0", "metrics/m1", "metrics/m2"]
 
 
-def test_filter_passed_everywhere(store):
+def test_segment_passed_everywhere(store):
     fake = fake_for("dv_1", metric_rows(1), custom_dims())
-    run_fetch(fake, store, opts(filter_id="s300"))
+    run_fetch(fake, store, opts(segment_id="s300"))
     assert all(
         {"type": "segment", "segmentId": "s300"} in b["globalFilters"] for b in fake.posted()
     )
@@ -645,7 +645,7 @@ def test_add_pair_fetches_three_requests_for_the_same_run(store):
     from chd.fetch import add_pair
 
     fake = fake_for("dv_1", metric_rows(2), custom_dims())
-    rid = run_fetch(fake, store, opts(filter_id="seg9"))
+    rid = run_fetch(fake, store, opts(segment_id="seg9"))
     before = len(fake.posted())
     pair, problems = add_pair(
         fake, store, rid, "variables/search.term", "metrics/cartadds", "Search", "Carts", "int"
@@ -654,7 +654,7 @@ def test_add_pair_fetches_three_requests_for_the_same_run(store):
     new = fake.posted()[before:]
     assert len(new) == 3
     assert all("variables/search.term" in str(b) and "metrics/cartadds" in str(b) for b in new)
-    # The same filter and dates as the run.
+    # The same segment and dates as the run.
     assert all({"type": "segment", "segmentId": "seg9"} in b["globalFilters"] for b in new)
     trend = [b for b in new if is_trend(b)]
     assert len(trend) == 1 and date_range(trend[0]) == W.trend_range()

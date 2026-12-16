@@ -101,7 +101,7 @@ Every row carries its `run_id`, so you can always tell which run it came from.
 
 | Table | What it holds, for each run |
 |---|---|
-| `runs` | Data view ID and name, filter, run date, whether `--date` set the run date, time zone, the version of `chd`, status, start and end times, and the days of `--lag-days` |
+| `runs` | Data view ID and name, segment, run date, whether `--date` set the run date, time zone, the version of `chd`, status, start and end times, and the days of `--lag-days` |
 | `datasets` | The ID, name and type of each dataset of the data view's connection |
 | `left_out` | The ID, name and kind of each component that `--include` or `--exclude` left out of the run |
 | `components` | The dimensions and metrics that were checked, with their names, groups and metric types |
@@ -122,7 +122,7 @@ When a new version of `chd` changes these rules, the next `chd run`, `chd indivi
 
 ### `latest_runs`
 
-The latest run of each data view and filter that ended "ok" or "partial". Failed runs are left out.
+The latest run of each data view and segment that ended "ok" or "partial". Failed runs are left out.
 
 The latest run is the one with the newest run date, which is the `today` column. The run number does not decide it. A run made later with `chd run --date` for an old date has a higher number, and so does an old run that `chd import` gave a new number. When two runs have the same run date, the one that was made last is the latest.
 
@@ -158,7 +158,7 @@ One row per run, component and full day, with everything the report computes. Th
 
 The alerts of one run, by the report's rules. Give the run number first. Give the other options by name, e.g., `alerts(1, threshold := 0.20)`.
 
-- `run`: the run number. It can be a query, e.g., `(SELECT max(run_id) FROM latest_runs WHERE data_view_id = 'my_data_view' AND filter_id IS NULL)`. The query must return one run. `latest_runs` holds one row for each filter of a data view, so name the filter, or use `filter_id IS NULL` for the run without a filter.
+- `run`: the run number. It can be a query, e.g., `(SELECT max(run_id) FROM latest_runs WHERE data_view_id = 'my_data_view' AND segment_id IS NULL)`. The query must return one run. `latest_runs` holds one row for each segment of a data view, so name the segment, or use `segment_id IS NULL` for the run without a segment.
 - `threshold`: the percent for a large drop, as a share. The default is `0.30`, the same as the report's drop slider.
 - `spike_threshold`: the percent for a large spike, as a share. The default is `0.50`, the same as the report's spike slider. A value that doubled is a spike of about `1.0`.
 - `min_usual`: a large drop or spike needs a weekday average (`usual`) of at least this much. The default is `10`.
@@ -389,7 +389,7 @@ On the report's Alerts tab, click **Copy alerts**. The copy holds a formatted ta
 
 ```
 duckdb -readonly data/chd.duckdb -markdown -c "
-FROM alerts((SELECT max(run_id) FROM latest_runs WHERE data_view_id = 'my_data_view' AND filter_id IS NULL))
+FROM alerts((SELECT max(run_id) FROM latest_runs WHERE data_view_id = 'my_data_view' AND segment_id IS NULL))
 SELECT alert, name, round(usual) AS usual, value, round(pct_vs_usual * 100) AS pct"
 ```
 
@@ -451,7 +451,7 @@ The example script [`examples/send_alerts.py`](examples/send_alerts.py) emails t
 If the same variable has been broken for a week, a daily email about it adds nothing. The column `is_new` of `alerts()` keeps only the alerts that started on the day of the run. It needs only one run:
 
 ```sql
-FROM alerts((SELECT max(run_id) FROM latest_runs WHERE data_view_id = 'my_data_view' AND filter_id IS NULL))
+FROM alerts((SELECT max(run_id) FROM latest_runs WHERE data_view_id = 'my_data_view' AND segment_id IS NULL))
 SELECT alert, name, value WHERE is_new;
 ```
 
@@ -472,7 +472,7 @@ The query below answers a different question. It keeps the alerts that were not 
 ```sql
 SET VARIABLE runs = (
     SELECT list(run_id ORDER BY today DESC, started_at DESC, run_id DESC) FROM runs
-    WHERE data_view_id = 'my_data_view' AND filter_id IS NULL AND status IN ('ok', 'partial')
+    WHERE data_view_id = 'my_data_view' AND segment_id IS NULL AND status IN ('ok', 'partial')
 );
 SELECT alert, name, value
 FROM alerts(getvariable('runs')[1])
@@ -481,7 +481,7 @@ WHERE component_id NOT IN (
 );
 ```
 
-`SET VARIABLE` keeps a value for later queries, here the list of runs without a filter, with the newest run date first. When the data view has only one such run, every alert is new.
+`SET VARIABLE` keeps a value for later queries, here the list of runs without a segment, with the newest run date first. When the data view has only one such run, every alert is new.
 
 ### Send each alert to its owner
 
@@ -522,7 +522,7 @@ FROM routed GROUP BY ALL ORDER BY alerts DESC;
 
 ### Send one digest for every data view
 
-One row per data view, with yesterday's alerts from the latest run of each that has no filter. Each alert counts once, by the same rules as the `alerts` macro. An Adobe flag comes first, then a value of 0, then a large drop or spike. A day before `first_data` is not an alert, so a component that never collected data does not count.
+One row per data view, with yesterday's alerts from the latest run of each that has no segment. Each alert counts once, by the same rules as the `alerts` macro. An Adobe flag comes first, then a value of 0, then a large drop or spike. A day before `first_data` is not an alert, so a component that never collected data does not count.
 
 ```sql
 SELECT r.data_view_name AS data_view, r.today - 1 AS day,
@@ -536,7 +536,7 @@ SELECT r.data_view_name AS data_view, r.today - 1 AS day,
     count(*) FILTER (WHERE d.unused) AS never_collected,
     (SELECT count(*) FROM issues i WHERE i.run_id = r.run_id) AS problems
 FROM latest_runs r JOIN component_days d ON d.run_id = r.run_id AND d.is_yesterday
-WHERE r.filter_id IS NULL
+WHERE r.segment_id IS NULL
 GROUP BY ALL ORDER BY data_view;
 ```
 
@@ -566,23 +566,23 @@ Each profile has its own file. `ATTACH` opens several at once, and each file get
 ```sql
 ATTACH '~/.cja/orgs/prod/chd.duckdb' AS prod (READ_ONLY);
 ATTACH '~/.cja/orgs/emea/chd.duckdb' AS emea (READ_ONLY);
-SELECT 'prod' AS org, data_view_name, filter_id, today, status FROM prod.latest_runs
+SELECT 'prod' AS org, data_view_name, segment_id, today, status FROM prod.latest_runs
 UNION ALL BY NAME
-SELECT 'emea' AS org, data_view_name, filter_id, today, status FROM emea.latest_runs
-ORDER BY org, data_view_name, filter_id;
+SELECT 'emea' AS org, data_view_name, segment_id, today, status FROM emea.latest_runs
+ORDER BY org, data_view_name, segment_id;
 ```
 
 `UNION ALL BY NAME` matches columns by name, so the two sides do not need the same column order.
 
 ### Components that never collected data
 
-This query makes a cleanup list of the components with no data on any of the last 91 days, by data view and group. It uses the latest run of each data view that has no filter.
+This query makes a cleanup list of the components with no data on any of the last 91 days, by data view and group. It uses the latest run of each data view that has no segment.
 
 ```sql
 SELECT r.data_view_name AS data_view, d."group", count(*) AS never_collected,
     list(d.component_id ORDER BY d.component_id)[1:3] AS first_three
 FROM component_days d JOIN latest_runs r USING (run_id)
-WHERE d.is_yesterday AND d.unused AND r.filter_id IS NULL
+WHERE d.is_yesterday AND d.unused AND r.segment_id IS NULL
 GROUP BY ALL ORDER BY data_view, never_collected DESC;
 ```
 
@@ -664,13 +664,13 @@ GROUP BY "group" ORDER BY "group";
 
 ### A history longer than 92 days
 
-Each run holds 92 days. Runs made on different days overlap, so together they cover more. This query keeps each day once, from the newest finished run of one data view that has it. It leaves out runs with a filter, because their values are smaller:
+Each run holds 92 days. Runs made on different days overlap, so together they cover more. This query keeps each day once, from the newest finished run of one data view that has it. It leaves out runs with a segment, because their values are smaller:
 
 ```sql
 SELECT component_id, count(*) AS days, min(day) AS first_day, max(day) AS last_day
 FROM (
     FROM component_days JOIN runs USING (run_id)
-    WHERE data_view_id = 'my_data_view' AND filter_id IS NULL AND status IN ('ok', 'partial')
+    WHERE data_view_id = 'my_data_view' AND segment_id IS NULL AND status IN ('ok', 'partial')
     QUALIFY row_number() OVER (
         PARTITION BY component_id, day ORDER BY today DESC, started_at DESC, run_id DESC
     ) = 1
@@ -691,7 +691,7 @@ SELECT r.data_view_name AS data_view, p.dimension_name || ' by ' || p.metric_nam
 FROM latest_runs r
 JOIN top_items h USING (run_id)
 JOIN pairs p USING (run_id, pair)
-WHERE r.filter_id IS NULL AND h.period = 'historical' AND h.rank <= 20
+WHERE r.segment_id IS NULL AND h.period = 'historical' AND h.rank <= 20
   AND NOT EXISTS (
       FROM top_items c
       WHERE c.run_id = h.run_id AND c.pair = h.pair
@@ -748,7 +748,7 @@ import duckdb
 with duckdb.connect("data/chd.duckdb", read_only=True) as con:
     rows = con.execute(
         "FROM alerts((SELECT max(run_id) FROM latest_runs"
-        " WHERE data_view_id = $data_view_id AND filter_id IS NULL)) SELECT name, alert",
+        " WHERE data_view_id = $data_view_id AND segment_id IS NULL)) SELECT name, alert",
         {"data_view_id": "my_data_view"},
     ).fetchall()
 ```

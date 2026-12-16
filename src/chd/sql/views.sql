@@ -16,7 +16,7 @@
 CREATE OR REPLACE VIEW latest_runs AS
 FROM runs
 WHERE status IN ('ok', 'partial')
-QUALIFY row_number() OVER (PARTITION BY data_view_id, coalesce(filter_id, '')
+QUALIFY row_number() OVER (PARTITION BY data_view_id, coalesce(segment_id, '')
     ORDER BY today DESC, started_at DESC, run_id DESC) = 1;
 
 CREATE OR REPLACE VIEW component_days AS

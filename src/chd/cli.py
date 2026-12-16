@@ -61,15 +61,15 @@ from chd.dates import RunWindow, today_in_zone
 from chd.fetch import (
     DEFAULT_WORKERS,
     DIST_NAME,
-    FILTER_REFUSED,
     NO_DATASET_NAMES_MESSAGE,
+    SEGMENT_REFUSED,
     RunOptions,
     add_pair,
     data_view_name,
     data_view_zone,
     fetch_catalog,
     probe_anomaly,
-    probe_filter,
+    probe_segment,
     read_catalog,
     run_fetch,
 )
@@ -77,10 +77,10 @@ from chd.fetch import _tool_version as tool_version
 from chd.lookup import (
     list_components,
     list_data_views,
-    list_filters,
+    list_segments,
     resolve_component,
     resolve_data_view,
-    resolve_filter,
+    resolve_segment,
 )
 from chd.render.html import write_report
 from chd.store import SchemaVersionError, Store, StoreError
@@ -157,9 +157,9 @@ PROFILE_DATABASE_HELP = (
 CHECK_FORMATS = ("text", "json")
 CHECK_FORMAT_HELP = "text for a person (default), or json for a program."
 
-FILTER_WITH_RUN = (
-    "--filter works only with --data-view or --all-data-views. The run that --run names already has "
-    "its filter."
+SEGMENT_WITH_RUN = (
+    "--segment works only with --data-view or --all-data-views. The run that --run names already has "
+    "its segment."
 )
 NO_SELECTION = "Say which runs to delete with --run N or --before YYYY-MM-DD."
 
@@ -169,15 +169,17 @@ SIGN_IN_AGAIN_FAILED = "The tool could not sign in again during the checks."
 ACCESS_FIX = (
     "Fix: in the Adobe Admin Console, add the OAuth Server-to-Server credential's technical "
     "account to a CJA product profile that includes this data view's metrics and dimensions "
-    "and allows anomaly detection and filters. Changes in the Admin Console can take a while to reach "
+    "and allows anomaly detection and Segment Creation. Changes in the Admin Console can take a "
+    "while to reach "
     "Customer Journey Analytics, so wait a little and run this check again."
 )
 
-# chd counts a dimension with a filter that it sends in each request. CJA can refuse it.
-FILTER_REFUSED_TEXT = (
-    "Adobe refused the filter that chd uses to count a dimension, so a run cannot check the "
-    "dimensions of this data view. The metrics are still checked. The credential's product "
-    "profile may lack the permission to create filters."
+# chd counts a dimension with a segment that it sends in each request. CJA can refuse it.
+SEGMENT_REFUSED_TEXT = (
+    "Adobe refused the segment that chd uses to count a dimension, so a run cannot check the "
+    "dimensions of this data view. The metrics are still checked. The product profile that "
+    "gives the credential this data view may lack the Segment Creation permission, under "
+    "Reporting Tools."
 )
 
 # The data view lacks the standard dataset ID dimension, so a run cannot count the events of
@@ -372,9 +374,9 @@ def _parser() -> argparse.ArgumentParser:
     data_views = sub.add_parser("dataviews", help="List the data views this credential can see.")
     signin(data_views)
 
-    filters = sub.add_parser("filters", help="List the filters you can use with a data view.")
-    signin(filters)
-    filters.add_argument("--data-view", required=True, help=DATA_VIEW_HELP)
+    segments = sub.add_parser("segments", help="List the segments you can use with a data view.")
+    signin(segments)
+    segments.add_argument("--data-view", required=True, help=DATA_VIEW_HELP)
 
     run = sub.add_parser("run", help="Fetch data and write the HTML report.")
     signin(run, PROFILE_BOTH_HELP)
@@ -394,7 +396,7 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Check every data view this credential can see.",
     )
-    run.add_argument("--filter", help="A filter ID or name, to filter every request.")
+    run.add_argument("--segment", help="A segment ID or name. Every request uses it.")
     run.add_argument(
         "--date",
         type=_run_date,
@@ -503,10 +505,10 @@ def _parser() -> argparse.ArgumentParser:
         help="The latest run that ended ok or partial of every data view in the database.",
     )
     alerts.add_argument(
-        "--filter",
+        "--segment",
         metavar="ID",
-        help="With --data-view or --all-data-views: use the latest runs with this filter ID. Without "
-        "it, the runs without a filter.",
+        help="With --data-view or --all-data-views: use the latest runs with this segment ID. Without "
+        "it, the runs without a segment.",
     )
     alerts.add_argument(
         "--format",
@@ -626,8 +628,8 @@ def _check_options(args: argparse.Namespace) -> None:
         message = PROFILE_AND_CONFIG.format(name=profile, where="--profile")
         _print_error_line(ConfigError(message, "profile_and_config_both_given"))
         args.usage_error(message)
-    if args.command == "alerts" and args.run is not None and args.filter is not None:
-        args.usage_error(FILTER_WITH_RUN)
+    if args.command == "alerts" and args.run is not None and args.segment is not None:
+        args.usage_error(SEGMENT_WITH_RUN)
     if args.command == "prune" and not args.run and args.before is None:
         args.usage_error(NO_SELECTION)
 
@@ -739,10 +741,12 @@ def _data_views(args: argparse.Namespace, factory: Callable[..., Any]) -> int:
     return 0
 
 
-def _filters(args: argparse.Namespace, factory: Callable[..., Any]) -> int:
+def _segments(args: argparse.Namespace, factory: Callable[..., Any]) -> int:
     client = _connect(args, factory)
     data_view_id = resolve_data_view(client, args.data_view)
-    _print_table(list_filters(client, data_view_id), "No filters are available for this data view.")
+    _print_table(
+        list_segments(client, data_view_id), "No segments are available for this data view."
+    )
     return 0
 
 
@@ -964,7 +968,7 @@ def _access(
     dimension = next((c for c in catalog if c.kind == "dimension"), None)
     if dimension is not None:
         try:
-            counted = probe_filter(client, args.data_view, window, dimension.column)
+            counted = probe_segment(client, args.data_view, window, dimension.column)
         except (ApiError, SignInUnavailable, requests.RequestException) as e:
             # Only the exception type: messages can carry URLs.
             print(f"Dimension counts: could not be tested ({type(e).__name__})")
@@ -975,7 +979,7 @@ def _access(
             print("Dimension counts: allowed" if counted else "Dimension counts: not allowed")
             if not counted:
                 ok = False
-                print(FILTER_REFUSED_TEXT)
+                print(SEGMENT_REFUSED_TEXT)
     if not ok:
         print(ACCESS_FIX)
         return ACCESS_MISSING
@@ -1121,12 +1125,12 @@ def _pair_component(client: Any, data_view_id: str, kind: str, value: str | None
 
 def _run_data_view(args: argparse.Namespace, client: Any, store: Store, data_view_id: str) -> str:
     """Check one data view, write its report and print its result. Returns the run's status."""
-    filter_id = resolve_filter(client, data_view_id, args.filter) if args.filter else None
+    segment_id = resolve_segment(client, data_view_id, args.segment) if args.segment else None
     dim = _pair_component(client, data_view_id, "dimension", args.dimension)
     met = _pair_component(client, data_view_id, "metric", args.metric)
     opts = RunOptions(
         data_view_id=data_view_id,
-        filter_id=filter_id,
+        segment_id=segment_id,
         today=args.date,
         dimension=dim["id"],
         metric=met["id"],
@@ -1156,14 +1160,14 @@ def _run_data_view(args: argparse.Namespace, client: Any, store: Store, data_vie
         "SELECT count(DISTINCT i.component_id) FROM issues i JOIN components c"
         " ON c.run_id = i.run_id AND c.component_id = i.component_id"
         " WHERE i.run_id = ? AND i.code = ? AND c.kind = 'dimension'",
-        [run_id, FILTER_REFUSED],
+        [run_id, SEGMENT_REFUSED],
     ).fetchone()
     if refused and refused[0]:
         n = refused[0]
         print(
-            f"Warning: Adobe refused the filter for {n} {'dimension' if n == 1 else 'dimensions'}."
+            f"Warning: Adobe refused the segment for {n} {'dimension' if n == 1 else 'dimensions'}."
         )
-        print(f"  {FILTER_REFUSED_TEXT}")
+        print(f"  {SEGMENT_REFUSED_TEXT}")
     drops = component_drops(store, run_id)
     if drops:
         print("Warning: this run sees fewer components than the run before it.")
@@ -1380,7 +1384,7 @@ def _alerts(args: argparse.Namespace) -> int:
     try:
         store.use_current_views()
         runs, missing = choose_runs(
-            store, path, args.run, args.data_view, args.all_data_views, args.filter
+            store, path, args.run, args.data_view, args.all_data_views, args.segment
         )
         now = datetime.now(UTC)
         results = [
@@ -1618,8 +1622,8 @@ def _command(args: argparse.Namespace, client_factory: Callable[..., Any]) -> in
         return _individual(args, client_factory)
     if args.command == "dataviews":
         return _data_views(args, client_factory)
-    if args.command == "filters":
-        return _filters(args, client_factory)
+    if args.command == "segments":
+        return _segments(args, client_factory)
     return _runs(args)
 
 

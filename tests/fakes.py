@@ -84,14 +84,14 @@ def metric_ids(body: dict) -> list[str]:
 
 
 def exists_dims(body: dict) -> list[str | None]:
-    """Per column: the exists-filter dimension, or None."""
-    filters = {
+    """Per column: the exists-segment dimension, or None."""
+    segments = {
         f["id"]: f["segmentDefinition"]["container"]["pred"]["val"]["name"]
         for f in body["metricContainer"].get("metricFilters", [])
         if f.get("type") == "segment"
     }
     return [
-        filters.get((m.get("filters") or [None])[0]) for m in body["metricContainer"]["metrics"]
+        segments.get((m.get("filters") or [None])[0]) for m in body["metricContainer"]["metrics"]
     ]
 
 

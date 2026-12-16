@@ -31,7 +31,7 @@ With profiles, data from different organizations never shares a file. Runs for d
 - **Status.** A run starts as "running" and ends as "ok", "partial" or "failed". A run that you stop with Ctrl-C is "failed", and its issues name each component that it did not read. A run that stopped in another way, e.g., because you closed the window, stays "running". After `chd individual`, the status follows the issues that the run holds: "partial" while it holds an issue, and "ok" when it holds none. So an "ok" run becomes "partial" when the new pair had problems. A "partial" run becomes "ok" when the new pair replaced an empty pair that held its only issues. A run that read no component value is "failed", also when the Individual Component Summary pair stored data, because the pair checks no component. Such a run stays "failed" after `chd individual`. A run that you stopped with Ctrl-C stays "failed" while its issues say that it did not read everything. Otherwise a "failed" run becomes "partial" when the new pair stored data.
 - **Listing and rebuilding.** `chd runs` lists every stored run, with the highest run number first. `chd render --run 3` rebuilds the report for run 3 from the file, with no calls to Adobe. A rebuilt report uses the current version of the page design.
 - **Size.** One run of a data view with about 400 components takes about 3 MB. The file grows until you delete runs.
-- **Earlier runs in the report.** Each report lists the earlier runs of the same data view and filter in the file, with their alerts. A report you rebuild with `chd render` lists the runs in the file at that time, so a deleted run is not listed. See [The report](report.md#earlier-runs).
+- **Earlier runs in the report.** Each report lists the earlier runs of the same data view and segment in the file, with their alerts. A report you rebuild with `chd render` lists the runs in the file at that time, so a deleted run is not listed. See [The report](report.md#earlier-runs).
 
 ## Deleting runs
 
@@ -50,7 +50,7 @@ Every row carries its run number, `run_id`. The tables are:
 
 | Table | What it holds, for each run |
 |---|---|
-| `runs` | Data view ID and name, filter, run date, whether `--date` set the run date, time zone, the version of `chd`, status, start and end times, and the days of `--lag-days` |
+| `runs` | Data view ID and name, segment, run date, whether `--date` set the run date, time zone, the version of `chd`, status, start and end times, and the days of `--lag-days` |
 | `datasets` | The ID, name and type of each dataset of the data view's connection |
 | `left_out` | The ID, name and kind of each component that `--include` or `--exclude` left out of the run |
 | `components` | The dimensions and metrics that were checked, with their names, groups and Adobe's metric types |

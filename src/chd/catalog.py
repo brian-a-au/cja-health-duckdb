@@ -17,7 +17,7 @@ from chd.api.reports import Column
 # Where a component's data comes from.
 # - event: an event dataset. Its daily count shows whether data arrived.
 # - summary: a summary dataset. The dataset's own granularity decides what a day means.
-# - lookup and profile: the exists filter counts the events that joined to a value, so a drop
+# - lookup and profile: the exists segment counts the events that joined to a value, so a drop
 #   usually repeats a drop in the event data.
 # - derived: a derived field. It falls when the fields it is built from fall.
 # - standard: a standard component, e.g., Occurrences, Sessions, People or Day.
@@ -89,7 +89,7 @@ class Selection:
 
 
 def _exists_column(dim_id: str) -> Column:
-    """A dimension has no count of its own. Occurrences with an exists filter counts it."""
+    """A dimension has no count of its own. Occurrences with an exists segment counts it."""
     return Column(dim_id, "metrics/occurrences", dim_id)
 
 
@@ -199,7 +199,7 @@ def build_catalog(
 ) -> list[Component]:
     """Every metric and dimension of the data view that the selection keeps, with its tag.
 
-    A metric is counted as itself. A dimension is counted as Occurrences with an exists filter.
+    A metric is counted as itself. A dimension is counted as Occurrences with an exists segment.
     The components are sorted by group, then by name and ID.
     """
     alerts_for = selection.alerts_for if selection else []

@@ -40,14 +40,14 @@ def _add_run(
     store,
     data_view_id="dv_1",
     name="Data view One",
-    filter_id=None,
+    segment_id=None,
     today=TODAY,
     quiet=False,
     names=None,
 ):
     """A finished run. quiet gives every component its usual value yesterday, so no alerts."""
     names = names or {}
-    rid = store.create_run(data_view_id, name, filter_id, today, "UTC", "0.1")
+    rid = store.create_run(data_view_id, name, segment_id, today, "UTC", "0.1")
     comps = [
         Component(cid, names.get(cid, label), "metric", "metrics", None, Column(cid, cid), True)
         for n, (cid, (label, _)) in enumerate(KINDS.items(), start=1)
@@ -143,8 +143,8 @@ def test_text_without_alerts_says_so_and_exits_with_4(tmp_path, capsys):
     )
 
 
-def test_text_names_the_filter_the_method_and_the_thresholds(tmp_path, capsys):
-    db = _db(tmp_path, filter_id="s300_mobile", name=None)
+def test_text_names_the_segment_the_method_and_the_thresholds(tmp_path, capsys):
+    db = _db(tmp_path, segment_id="s300_mobile", name=None)
     options = ["--change-alert", "27.5", "--spike-alert", "120"]
     local = ["--anomaly-method", "weekday-iqr", "--anomaly-sensitivity", "high"]
     assert _alerts(db, "--run", "1", *options, *local) == 0
@@ -156,7 +156,7 @@ def test_text_names_the_filter_the_method_and_the_thresholds(tmp_path, capsys):
         "unusual values. chd computes this method from the daily values of the run.\n\n"
     )
     # A run without a stored data view name shows its ID.
-    assert "\nRun 1, dv_1, filter s300_mobile, status ok\n" in out
+    assert "\nRun 1, dv_1, segment s300_mobile, status ok\n" in out
 
 
 def test_the_text_line_is_the_alert_line_of_chd_run(tmp_path, capsys):
@@ -232,7 +232,7 @@ def test_json_holds_the_run_and_every_column_of_the_macro(tmp_path, capsys):
         "run_id": 1,
         "data_view_id": "dv_1",
         "data_view_name": "Data view One",
-        "filter_id": None,
+        "segment_id": None,
         "status": "ok",
         "day": "2026-11-06",
         "method": "adobe",
@@ -383,7 +383,7 @@ CSV_HEADER = [
     "run_id",
     "data_view_id",
     "data_view_name",
-    "filter_id",
+    "segment_id",
     "status",
     "day",
     "method",
@@ -428,7 +428,7 @@ def test_csv_has_one_header_and_one_row_per_alert(tmp_path, capsys):
         "run_id": "1",
         "data_view_id": "dv_1",
         "data_view_name": "Data view One",
-        "filter_id": "",
+        "segment_id": "",
         "status": "ok",
         "day": "2026-11-06",
         "method": "adobe",
@@ -585,8 +585,8 @@ def _run_dict(store, rid):
     return dict(zip(cols, cur.fetchone()))
 
 
-def _bare_run(store, today, zone="UTC", status="ok", data_view_id="dv_1", filter_id=None):
-    rid = store.create_run(data_view_id, "One", filter_id, today, zone, "0.1")
+def _bare_run(store, today, zone="UTC", status="ok", data_view_id="dv_1", segment_id=None):
+    rid = store.create_run(data_view_id, "One", segment_id, today, zone, "0.1")
     if status != "running":
         store.finish_run(rid, status)
     return rid
@@ -620,7 +620,7 @@ def test_an_old_run_says_when_its_alerts_are_from_and_counts_the_failed_runs_aft
     _bare_run(store, date(2026, 11, 6), status="failed")
     _bare_run(store, date(2026, 11, 7), status="failed")
     _bare_run(store, date(2026, 11, 7), status="running")  # still running: not counted
-    _bare_run(store, date(2026, 11, 7), status="failed", filter_id="s1")  # another filter
+    _bare_run(store, date(2026, 11, 7), status="failed", segment_id="s1")  # another segment
     _bare_run(store, date(2026, 11, 7), status="failed", data_view_id="dv_2")  # another data view
     age = run_age(store, _run_dict(store, rid), datetime(2026, 11, 7, 8, tzinfo=UTC))
     assert age["stale"] is True and age["failed_after"] == 2
@@ -756,13 +756,13 @@ def test_the_date_must_be_a_date(tmp_path):
 
 @pytest.fixture
 def many(tmp_path):
-    """dv_1 without a filter (run 1), and an older run date in run 4. dv_2 has no alerts (run 2).
-    dv_1 with a filter (run 3). dv_3 only failed (run 5)."""
+    """dv_1 without a segment (run 1), and an older run date in run 4. dv_2 has no alerts (run 2).
+    dv_1 with a segment (run 3). dv_3 only failed (run 5)."""
     db = tmp_path / "chd.duckdb"
     store = Store.open(db)
     _add_run(store)
     _add_run(store, data_view_id="dv_2", name="Another", quiet=True)
-    _add_run(store, filter_id="s300_mobile", quiet=True)
+    _add_run(store, segment_id="s300_mobile", quiet=True)
     _add_run(store, today=TODAY - timedelta(days=30), quiet=True)
     rid = _add_run(store, data_view_id="dv_3", name="Failed")
     store.finish_run(rid, "failed")
@@ -798,15 +798,15 @@ def test_several_data_view_ids_keep_their_order_and_count_once(many, capsys):
     assert _runs(capsys) == [(2, "dv_2"), (1, "dv_1")]
 
 
-def test_filter_picks_the_runs_with_it(many, capsys):
-    assert _alerts(many, "--data-view", "dv_1", "--filter", "s300_mobile", "--format", "json") == 4
+def test_segment_picks_the_runs_with_it(many, capsys):
+    assert _alerts(many, "--data-view", "dv_1", "--segment", "s300_mobile", "--format", "json") == 4
     assert _runs(capsys) == [(3, "dv_1")]
 
 
 def test_all_data_views_uses_every_data_view_with_a_finished_run_by_name(many, capsys):
     assert _alerts(many, "--all-data-views", "--format", "json") == 0
     assert _runs(capsys) == [(2, "dv_2"), (1, "dv_1")]
-    assert _alerts(many, "--all-data-views", "--filter", "s300_mobile", "--format", "json") == 4
+    assert _alerts(many, "--all-data-views", "--segment", "s300_mobile", "--format", "json") == 4
     assert _runs(capsys) == [(3, "dv_1")]
 
 
@@ -826,20 +826,20 @@ def test_a_data_view_without_a_finished_run_is_an_error_but_the_others_are_print
     captured = capsys.readouterr()
     assert [r["data_view_id"] for r in json.loads(captured.out)["runs"]] == ["dv_1"]
     assert captured.err == (
-        f"Error: {many} holds no finished run of dv_3 without a filter. Check the data view "
+        f"Error: {many} holds no finished run of dv_3 without a segment. Check the data view "
         "ID, or run chd runs to list the runs.\n"
-        f"Error: {many} holds no finished run of typo without a filter. Check the data view "
+        f"Error: {many} holds no finished run of typo without a segment. Check the data view "
         "ID, or run chd runs to list the runs.\n"
     )
-    assert _alerts(many, "--data-view", "dv_2", "--filter", "s300_other") == 1
-    assert "holds no finished run of dv_2 with the filter s300_other." in capsys.readouterr().err
+    assert _alerts(many, "--data-view", "dv_2", "--segment", "s300_other") == 1
+    assert "holds no finished run of dv_2 with the segment s300_other." in capsys.readouterr().err
 
 
 def test_all_data_views_without_a_finished_run_is_an_error(many, capsys):
-    assert _alerts(many, "--all-data-views", "--filter", "s300_none") == 1
+    assert _alerts(many, "--all-data-views", "--segment", "s300_none") == 1
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == f"Error: {many} holds no finished run with the filter s300_none.\n"
+    assert captured.err == f"Error: {many} holds no finished run with the segment s300_none.\n"
 
 
 @pytest.mark.parametrize(
@@ -874,14 +874,14 @@ def test_a_partial_run_has_alerts(many, capsys):
     assert json.loads(capsys.readouterr().out)["runs"][0]["status"] == "partial"
 
 
-def test_filter_does_not_go_with_run(many, capsys):
+def test_segment_does_not_go_with_run(many, capsys):
     # Two options that do not go together are a wrong option, with exit code 2 and the usage.
     with pytest.raises(SystemExit) as stop:
-        _alerts(many, "--run", "1", "--filter", "s300_mobile")
+        _alerts(many, "--run", "1", "--segment", "s300_mobile")
     assert stop.value.code == 2
     assert capsys.readouterr().err.endswith(
-        "error: --filter works only with --data-view or --all-data-views. The run that --run names "
-        "already has its filter.\n"
+        "error: --segment works only with --data-view or --all-data-views. The run that --run names "
+        "already has its segment.\n"
     )
 
 

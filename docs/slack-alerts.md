@@ -129,7 +129,7 @@ On Windows, set the variable as step 9 of [Step by step](#step-by-step) shows.
 The options are those of the email script. [Email alerts](email-alerts.md#options) explains each of them.
 
 - `DATA_VIEW` or `--all`: the data views. `--all` uses every data view that has a finished run in the file.
-- `--filter ID`: the latest runs with this filter. Without it, the latest runs without a filter. The header and the notification text then name the filter, e.g., "Web Store, filter s300_x: 3 alerts, 1 new".
+- `--segment ID`: the latest runs with this segment. Without it, the latest runs without a segment. The header and the notification text then name the segment, e.g., "Web Store, segment s300_x: 3 alerts, 1 new".
 - `--threshold` and `--spike-threshold`: the large drop and the large spike percent, as shares. The defaults are `0.30` and `0.50`.
 - `--anomaly-method` and `--anomaly-sensitivity`: the method that flags the unusual values, as on `chd run`. Without them, `chd alerts` reads `CHD_ANOMALY_METHOD` and `CHD_ANOMALY_SENSITIVITY`.
 - `--new-only`: lists only the alerts that are new on the day. The header then says "new", e.g., "Web Store: 2 new alerts". A data-view-wide event keeps its line also when none of its alerts is new, so a data view whose data stopped days ago is still named every day. The notification text of such a message then says, e.g., "CJA Health: a data-view-wide event goes on in Web Store (my_data_view)".

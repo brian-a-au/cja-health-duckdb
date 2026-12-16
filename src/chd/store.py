@@ -32,7 +32,7 @@ _SCHEMA = """
 CREATE TABLE schema_version (version INTEGER);
 CREATE SEQUENCE run_seq START 1;
 CREATE TABLE runs (
-    run_id INTEGER PRIMARY KEY, data_view_id VARCHAR, data_view_name VARCHAR, filter_id VARCHAR,
+    run_id INTEGER PRIMARY KEY, data_view_id VARCHAR, data_view_name VARCHAR, segment_id VARCHAR,
     today DATE, timezone VARCHAR, tool_version VARCHAR, status VARCHAR,
     started_at TIMESTAMP, finished_at TIMESTAMP, date_given BOOLEAN, lag_days INTEGER);
 -- The datasets of the data view's connection that the run saw, with their type, e.g., event
@@ -324,7 +324,7 @@ class Store:
         self,
         data_view_id: str,
         data_view_name: str,
-        filter_id: str | None,
+        segment_id: str | None,
         today: date,
         timezone: str,
         tool_version: str,
@@ -337,14 +337,14 @@ class Store:
         """
         return _first(
             self.con.execute(
-                "INSERT INTO runs (run_id, data_view_id, data_view_name, filter_id, today, timezone,"
+                "INSERT INTO runs (run_id, data_view_id, data_view_name, segment_id, today, timezone,"
                 " tool_version, status, started_at, finished_at, date_given, lag_days)"
                 " VALUES (nextval('run_seq'), ?, ?, ?, ?, ?, ?, 'running', ?, NULL, ?, ?)"
                 " RETURNING run_id",
                 [
                     data_view_id,
                     data_view_name,
-                    filter_id,
+                    segment_id,
                     today,
                     timezone,
                     tool_version,

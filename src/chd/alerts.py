@@ -41,7 +41,7 @@ RUN_FIELDS = (
     "run_id",
     "data_view_id",
     "data_view_name",
-    "filter_id",
+    "segment_id",
     "status",
     "day",
     "method",
@@ -137,13 +137,13 @@ def choose_runs(
     run: int | None = None,
     data_view_ids: list[str] | None = None,
     all_data_views: bool = False,
-    filter_id: str | None = None,
+    segment_id: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """The runs to print and a message for each data view that has no finished run.
 
     run picks one stored run. data_view_ids picks the latest finished run of each data view, in the order
     given and each once. all_data_views picks the latest finished run of every data view, by name. Both
-    use the runs with the filter ID filter, or the runs without a filter when it is None.
+    use the runs with the segment ID segment, or the runs without a segment when it is None.
     The latest run comes from the view latest_runs. A problem that leaves nothing to print
     raises ConfigError.
     """
@@ -165,13 +165,13 @@ def choose_runs(
                 'or "partial".'
             )
         return found, []
-    which = f"with the filter {filter_id}" if filter_id is not None else "without a filter"
+    which = f"with the segment {segment_id}" if segment_id is not None else "without a segment"
     if all_data_views:
         found = _rows(
             store,
-            "FROM latest_runs WHERE filter_id IS NOT DISTINCT FROM ? ORDER BY lower(data_view_name), "
+            "FROM latest_runs WHERE segment_id IS NOT DISTINCT FROM ? ORDER BY lower(data_view_name), "
             "data_view_id",
-            [filter_id],
+            [segment_id],
         )
         if not found:
             raise ConfigError(f"{path} holds no finished run {which}.")
@@ -181,8 +181,8 @@ def choose_runs(
     for data_view_id in dict.fromkeys(data_view_ids or []):
         found = _rows(
             store,
-            "FROM latest_runs WHERE data_view_id = ? AND filter_id IS NOT DISTINCT FROM ?",
-            [data_view_id, filter_id],
+            "FROM latest_runs WHERE data_view_id = ? AND segment_id IS NOT DISTINCT FROM ?",
+            [data_view_id, segment_id],
         )
         if found:
             runs.append(found[0])
@@ -206,7 +206,7 @@ def run_age(
     current_day is today, or else today in the time zone of the run at now_utc. The run is old
     when its run date is before current_day, so its alerts are for a day before yesterday. A
     time zone that this computer does not know gives None for current_day and stale.
-    failed_after counts the failed runs of the same data view and filter that come after the run
+    failed_after counts the failed runs of the same data view and segment that come after the run
     in the order of latest_runs. A run that is still running does not count. chosen says that
     --run chose the run, so the warning names the run and does not call it the latest.
     """
@@ -219,7 +219,7 @@ def run_age(
     stale = None if current is None else run["today"] < current
     # The order must be the one of latest_runs in views.sql. It sorts a missing start time last.
     found = store.con.execute(
-        "WITH ranked AS (SELECT run_id, status, coalesce(filter_id, '') AS seg,"
+        "WITH ranked AS (SELECT run_id, status, coalesce(segment_id, '') AS seg,"
         " row_number() OVER (PARTITION BY data_view_id, seg"
         " ORDER BY today DESC, started_at DESC, run_id DESC) AS pos"
         " FROM runs WHERE data_view_id = (SELECT data_view_id FROM runs WHERE run_id = $run))"
@@ -268,7 +268,7 @@ def read_alerts(
         "run_id": run["run_id"],
         "data_view_id": run["data_view_id"],
         "data_view_name": run["data_view_name"],
-        "filter_id": run["filter_id"],
+        "segment_id": run["segment_id"],
         "status": run["status"],
         "day": alerts_day(run),
         "method": rules.method,
@@ -469,11 +469,11 @@ def write_text(
         data_view = inert(run["data_view_id"])
         if run["data_view_name"]:
             data_view = f"{inert(run['data_view_name'])} ({data_view})"
-        filter_id = "" if run["filter_id"] is None else f", filter {inert(run['filter_id'])}"
+        segment_id = "" if run["segment_id"] is None else f", segment {inert(run['segment_id'])}"
         counts: dict[str, int] = {}
         for a in r.alerts:
             counts[a["alert"]] = counts.get(a["alert"], 0) + 1
-        out.write(f"\nRun {run['run_id']}, {data_view}{filter_id}, status {run['status']}\n")
+        out.write(f"\nRun {run['run_id']}, {data_view}{segment_id}, status {run['status']}\n")
         if run.get("warning"):
             out.write(f"Warning: {run['warning']}\n")
         out.write(counts_line(run["day"], counts) + "\n")

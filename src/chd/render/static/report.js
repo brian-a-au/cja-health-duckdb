@@ -1860,7 +1860,7 @@
     var lines = [];
     lines.push("CJA Health alerts for " + (run.data_view_name || run.data_view_id) + " (" + run.data_view_id +
       "), " + state.alertDay);
-    lines.push("Filter: " + (run.filter_id || "none (all events)"));
+    lines.push("Segment: " + (run.segment_id || "none (all events)"));
     events.forEach(function (ev) {
       lines.push("Data-view-wide event: " + eventLine(ev));
       shownOf(ev).forEach(function (a) { lines.push(alertLine(a)); });
@@ -2188,7 +2188,7 @@
   }
 
   // ---- earlier runs ---------------------------------------------------------------
-  // The SQL counts the alerts on the last day of each run of this data view and filter, by the
+  // The SQL counts the alerts on the last day of each run of this data view and segment, by the
   // same rules as the tiles. Large drops and spikes follow the sliders: the SQL lists each
   // candidate's change, and the page counts the ones past each slider.
   var RUN_NOTES = { partial: " (some gaps)", failed: " (failed)", running: " (not finished)" };
@@ -2200,7 +2200,7 @@
     var runs = data.history || [];
     if (runs.length < 2) {
       host.appendChild(el("p", { "class": "empty" }, "This is the only run of this data view" +
-        (run.filter_id ? " and filter" : "") + " in the database. Later runs will show here."));
+        (run.segment_id ? " and segment" : "") + " in the database. Later runs will show here."));
       return;
     }
     var rows = runs.map(function (h) {
@@ -2296,8 +2296,8 @@
     var box = el("div", { style: MAIL.wrap });
     box.appendChild(el("p", { style: MAIL.h + "margin-top:0;" },
       "CJA Health alerts for " + (run.data_view_name || run.data_view_id) + ", " + alertDayText()));
-    box.appendChild(el("p", { style: MAIL.p }, "Data view " + run.data_view_id + ". Filter: " +
-      (run.filter_id || "none (all events)") + "."));
+    box.appendChild(el("p", { style: MAIL.p }, "Data view " + run.data_view_id + ". Segment: " +
+      (run.segment_id || "none (all events)") + "."));
     function name(a) { return a.name + " (" + a.component_id + ")"; }
     var events = dataViewEvents(parts);
     var of = eventOf(events);

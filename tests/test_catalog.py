@@ -34,7 +34,7 @@ def test_every_component_is_checked():
     assert len(catalog()) == len(FIX["metrics"]) + len(FIX["dimensions"])
 
 
-def test_a_metric_is_counted_as_itself_and_a_dimension_with_an_exists_filter():
+def test_a_metric_is_counted_as_itself_and_a_dimension_with_an_exists_segment():
     c = by_id()
     assert c["metrics/commerce.order.priceTotal"].column == Column(
         "metrics/commerce.order.priceTotal", "metrics/commerce.order.priceTotal"

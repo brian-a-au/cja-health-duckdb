@@ -394,7 +394,7 @@ def test_it_shares_the_options_and_texts_of_the_email_script(slack):
         spike_threshold="0.5",
         all=False,
         data_view_ids=["dv_1", "-dv_2"],
-        filter="s1",
+        segment="s1",
         anomaly_method="weekday-trend",
         anomaly_sensitivity="high",
         new_only=True,
@@ -680,7 +680,7 @@ def test_messages_with_alerts_name_a_missing_data_view(slack, tmp_path):
     assert MISSING in _texts(payloads[-1])
 
 
-# ---- 0.1.18: a missing data view alone, an old chd on a quiet day, and the filter -------------
+# ---- 0.1.18: a missing data view alone, an old chd on a quiet day, and the segment -------------
 
 
 @pytest.mark.parametrize("always", [[], ["--always"]])
@@ -719,50 +719,50 @@ def test_an_chd_without_events_is_too_old_also_on_a_quiet_day(slack, monkeypatch
     assert capsys.readouterr().err == slack.NEEDS_CHD + "\n"
 
 
-def test_the_message_names_the_filter(slack):
-    payload = slack.message(_run([_alert(1)], filter_id="s300_x"), "Rules.")
+def test_the_message_names_the_segment(slack):
+    payload = slack.message(_run([_alert(1)], segment_id="s300_x"), "Rules.")
     assert payload["text"] == (
-        "1 CJA Health alerts for Data view (dv_1), filter s300_x, on 2026-11-06"
+        "1 CJA Health alerts for Data view (dv_1), segment s300_x, on 2026-11-06"
     )
     texts = _texts(payload)
-    assert texts[0] == "Data view, filter s300_x: 1 alerts, 1 new"
-    assert texts[1] == "Data view dv_1, filter s300_x, alerts of 2026-11-06. Rules."
-    warned = slack.message(_run([], filter_id="s300_x", warning="Old."), "Rules.")
-    assert warned["text"] == "CJA Health warning for Data view (dv_1), filter s300_x"
-    event = slack.message(_run([], events=[EVENT], filter_id="s300_x"), "Rules.", True)
+    assert texts[0] == "Data view, segment s300_x: 1 alerts, 1 new"
+    assert texts[1] == "Data view dv_1, segment s300_x, alerts of 2026-11-06. Rules."
+    warned = slack.message(_run([], segment_id="s300_x", warning="Old."), "Rules.")
+    assert warned["text"] == "CJA Health warning for Data view (dv_1), segment s300_x"
+    event = slack.message(_run([], events=[EVENT], segment_id="s300_x"), "Rules.", True)
     assert event["text"] == (
-        "CJA Health: a data-view-wide event goes on in Data view (dv_1), filter s300_x"
+        "CJA Health: a data-view-wide event goes on in Data view (dv_1), segment s300_x"
     )
 
 
-def test_the_message_without_a_filter_names_none(slack):
-    payload = slack.message(_run([_alert(1)], filter_id=None), "Rules.")
+def test_the_message_without_a_segment_names_none(slack):
+    payload = slack.message(_run([_alert(1)], segment_id=None), "Rules.")
     assert "segment" not in payload["text"] + "".join(_texts(payload))
 
 
-def test_the_all_clear_names_the_filter(slack, tmp_path, monkeypatch):
-    _answer(monkeypatch, slack, 4, json.dumps({"runs": [_run([], filter_id="s300_x")]}))
-    assert slack.main(["db", "dv_1", "--filter", "s300_x", "--always"]) == 0
+def test_the_all_clear_names_the_segment(slack, tmp_path, monkeypatch):
+    _answer(monkeypatch, slack, 4, json.dumps({"runs": [_run([], segment_id="s300_x")]}))
+    assert slack.main(["db", "dv_1", "--segment", "s300_x", "--always"]) == 0
     [payload] = _written(tmp_path)
-    assert payload["text"] == "No CJA Health alerts for dv_1, filter s300_x"
-    assert "No alerts for Data view (dv_1), filter s300_x, on 2026-11-06." in _texts(payload)[1]
+    assert payload["text"] == "No CJA Health alerts for dv_1, segment s300_x"
+    assert "No alerts for Data view (dv_1), segment s300_x, on 2026-11-06." in _texts(payload)[1]
 
 
-def test_a_missing_data_view_with_a_filter_names_the_filter(slack, tmp_path, monkeypatch):
+def test_a_missing_data_view_with_a_segment_names_the_segment(slack, tmp_path, monkeypatch):
     _answer(monkeypatch, slack, 1, json.dumps({"runs": []}))
-    assert slack.main(["db", "nope", "--filter", "s300_x"]) == 1
+    assert slack.main(["db", "nope", "--segment", "s300_x"]) == 1
     [payload] = _written(tmp_path)
-    assert payload["text"] == "CJA Health warning for nope, filter s300_x"
+    assert payload["text"] == "CJA Health warning for nope, segment s300_x"
     assert (
-        "There is no finished run of nope with the filter s300_x in the database. Check the "
-        "data view ID and the filter ID, or run chd runs to list the runs."
+        "There is no finished run of nope with the segment s300_x in the database. Check the "
+        "data view ID and the segment ID, or run chd runs to list the runs."
     ) in _texts(payload)[1]
 
 
 def test_the_missing_line_is_the_line_of_the_email_script(slack):
     mail = _load("send_alerts")
-    for filter_id in (None, "s300_x"):
-        assert slack.missing_line("nope", filter_id) == mail.missing_line("nope", filter_id)
+    for segment_id in (None, "s300_x"):
+        assert slack.missing_line("nope", segment_id) == mail.missing_line("nope", segment_id)
 
 
 def test_the_script_prints_a_data_view_id_from_chd_inert(slack, monkeypatch, capsys):

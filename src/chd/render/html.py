@@ -56,8 +56,9 @@ ISSUE_HEADINGS = {
     "unauthorized_metric": "Some metrics or dimensions are not visible to this credential.",
     "unauthorized_dimension": "Some metrics or dimensions are not visible to this credential.",
     "unauthorized_segment": (
-        "Adobe refused the filter that counts some dimensions, so they were not checked. The "
-        "credential's product profile may lack the permission to create filters."
+        "Adobe refused the segment that counts some dimensions, so they were not checked. The "
+        "product profile that gives the credential this data view may lack the Segment Creation "
+        "permission, under Reporting Tools."
     ),
     "network_error": (
         "Some requests failed because of network problems. Running again may fix this."
@@ -434,8 +435,8 @@ RUN_MARK_RE = re.compile(r'<meta name="chd-run" content="([^"]*)">')
 
 
 def run_mark(run: dict[str, Any]) -> str:
-    """The data view, filter, run number and start time of the run, e.g., for the mark."""
-    parts = [run.get("data_view_id"), run.get("filter_id"), run.get("id"), run.get("started_at")]
+    """The data view, segment, run number and start time of the run, e.g., for the mark."""
+    parts = [run.get("data_view_id"), run.get("segment_id"), run.get("id"), run.get("started_at")]
     return "|".join("" if p is None else str(p) for p in parts)
 
 
@@ -460,8 +461,8 @@ def write_report(view: dict[str, Any], out_dir: Path, render_command: str | None
     file, is kept. The report then gets the next free name ending in _2, _3 and so on.
     """
     run = view["run"]
-    filter_id = f"_{_safe_part(run['filter_id'])}" if run.get("filter_id") else ""
-    stem = f"chd_{_safe_part(run['data_view_id'])}{filter_id}_{_safe_part(run['today'])}_run{int(run['id'])}"
+    segment_id = f"_{_safe_part(run['segment_id'])}" if run.get("segment_id") else ""
+    stem = f"chd_{_safe_part(run['data_view_id'])}{segment_id}_{_safe_part(run['today'])}_run{int(run['id'])}"
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     mark = run_mark(run)

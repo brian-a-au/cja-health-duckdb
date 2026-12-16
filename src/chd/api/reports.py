@@ -46,7 +46,7 @@ class Column:
     metric_id: str
     exists_dimension: str | None = None
     # A dimension and one of its item IDs. The metric then counts only that item, e.g., the
-    # events of one dataset. CJA allows this filter also where it refuses the exists filter.
+    # events of one dataset. CJA allows this breakdown filter also where it refuses the exists segment.
     item: tuple[str, str] | None = None
 
 
@@ -68,11 +68,11 @@ class ColumnError:
     message: str
 
 
-def _global_filters(date_range: str, filter_id: str | None) -> list[dict]:
-    filters: list[dict] = [{"type": "dateRange", "dateRange": date_range}]
-    if filter_id:
-        filters.append({"type": "segment", "segmentId": filter_id})
-    return filters
+def _global_filters(date_range: str, segment_id: str | None) -> list[dict]:
+    segments: list[dict] = [{"type": "dateRange", "dateRange": date_range}]
+    if segment_id:
+        segments.append({"type": "segment", "segmentId": segment_id})
+    return segments
 
 
 # The top 100 lists "No value" as an item of its own, whatever the data view's own setting for
@@ -96,7 +96,7 @@ def trend_body(
     data_view_id: str,
     date_range: str,
     columns: list[Column],
-    filter_id: str | None,
+    segment_id: str | None,
     anomaly: bool,
 ) -> dict:
     metrics: list[dict] = []
@@ -126,7 +126,7 @@ def trend_body(
         container["metricFilters"] = metric_filters
     return {
         "dataId": data_view_id,
-        "globalFilters": _global_filters(date_range, filter_id),
+        "globalFilters": _global_filters(date_range, segment_id),
         "metricContainer": container,
         "dimension": "variables/daterangeday",
         "settings": {"limit": 400, "dimensionSort": "asc", "includeAnomalyDetection": anomaly},
@@ -138,12 +138,12 @@ def top_items_body(
     date_range: str,
     dimension: str,
     metric: str,
-    filter_id: str | None,
+    segment_id: str | None,
     limit: int = 100,
 ) -> dict:
     return {
         "dataId": data_view_id,
-        "globalFilters": _global_filters(date_range, filter_id),
+        "globalFilters": _global_filters(date_range, segment_id),
         "metricContainer": {"metrics": [{"columnId": "0", "id": metric, "sort": "desc"}]},
         "dimension": dimension,
         "settings": {
@@ -162,24 +162,24 @@ def breakdown_body(
     metric: str,
     breakdown_dimension: str,
     item_ids: list[str],
-    filter_id: str | None,
+    segment_id: str | None,
     limit: int = 10,
 ) -> dict:
     metrics: list[dict] = []
-    filters: list[dict] = []
+    segments: list[dict] = []
     for i, item_id in enumerate(item_ids):
         fid = f"f{i}"
         m: dict = {"columnId": str(i), "id": metric, "filters": [fid]}
         if i == 0:
             m["sort"] = "desc"
         metrics.append(m)
-        filters.append(
+        segments.append(
             {"id": fid, "type": "breakdown", "dimension": breakdown_dimension, "itemId": item_id}
         )
     return {
         "dataId": data_view_id,
-        "globalFilters": _global_filters(date_range, filter_id),
-        "metricContainer": {"metrics": metrics, "metricFilters": filters},
+        "globalFilters": _global_filters(date_range, segment_id),
+        "metricContainer": {"metrics": metrics, "metricFilters": segments},
         "dimension": dimension,
         "settings": {"countRepeatInstances": True, "limit": limit, "page": 0},
     }

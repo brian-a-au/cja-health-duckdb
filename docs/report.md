@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Usage](usage.md) · [Configuration](configuration.md) · **The report** · [How runs are stored](runs.md) · [DuckDB guide](duckdb.md) · [Run it every day](scheduling.md) · [Email alerts](email-alerts.md) · [Slack alerts](slack-alerts.md) · [Troubleshooting](troubleshooting.md) · [Development](development.md)
 
-Each run writes one HTML file, e.g., `reports/chd_my_data_view_2026-11-07_run3.html`. A run with a filter has the filter ID in the name, e.g., `chd_my_data_view_s300000_5a1b_2026-11-07_run4.html`. If the folder already holds a report of another run with the same name, e.g., run 3 of another database file, the tool keeps it and adds `_2` to the new name. This page walks through everything on it.
+Each run writes one HTML file, e.g., `reports/chd_my_data_view_2026-11-07_run3.html`. A run with a segment has the segment ID in the name, e.g., `chd_my_data_view_s300000_5a1b_2026-11-07_run4.html`. If the folder already holds a report of another run with the same name, e.g., run 3 of another database file, the tool keeps it and adds `_2` to the new name. This page walks through everything on it.
 
 ## Contents
 
@@ -35,7 +35,7 @@ Every section is open when the page opens. The page does not remember which sect
 
 ## The top of the page
 
-The header names the data view, the Individual Component Summary pairs, the filter, the anomaly detection method, the run date in the data view's time zone, when the run was made, how long it took, and its status:
+The header names the data view, the Individual Component Summary pairs, the segment, the anomaly detection method, the run date in the data view's time zone, when the run was made, how long it took, and its status:
 
 - **Complete:** everything was read.
 - **Complete, with some gaps:** the run finished, but some data could not be read. The status section lists it.
@@ -436,7 +436,7 @@ Steady is 1 when the weekly totals fall in a straight line, and 0 when they jump
 
 ### Earlier runs
 
-At the end of the tab, a table lists the runs of the same data view and filter in the database, newest run date first, up to 30 runs. Each row counts the alerts on the last day of that run:
+At the end of the tab, a table lists the runs of the same data view and segment in the database, newest run date first, up to 30 runs. Each row counts the alerts on the last day of that run:
 
 - the components checked
 - values above and below the expected range

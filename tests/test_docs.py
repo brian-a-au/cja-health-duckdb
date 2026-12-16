@@ -19,7 +19,7 @@ COMMANDS = (
     "check",
     "config",
     "dataviews",
-    "filters",
+    "segments",
     "run",
     "individual",
     "render",

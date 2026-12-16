@@ -105,6 +105,7 @@ The credential needs the Customer Journey Analytics API and the Adobe Experience
 
 - **The data views you want to check**, with their dimensions and metrics.
 - **The permission for anomaly detection**, so that the expected values and anomaly flags can be fetched.
+- **The Segment Creation permission**, under Reporting Tools, so that a run can count each dimension. A run counts a dimension with a segment that it sends in each request. Without the permission, Adobe may refuse the segment, and a run then checks only the metrics and the events of each dataset.
 
 If anomaly detection is not allowed, the run still finishes, but the report has no expected values and no anomaly flags from Adobe, and it says so. A local anomaly method can still flag unusual values. See [Limited access](troubleshooting.md#limited-access).
 
