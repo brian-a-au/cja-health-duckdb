@@ -15,6 +15,7 @@ import random
 import shutil
 import subprocess
 import tempfile
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -84,7 +85,7 @@ DIMENSIONS = [
     "Content Author",
     "Breadcrumb",
     "Device Orientation",
-    "Previous Page",
+    "Campaign Channel",
 ]
 PAGES = [
     "home",
@@ -126,7 +127,13 @@ YESTERDAY_FACTOR = {
     metric_id("Orders"): 0.42,  # drop
     dimension_id("Campaign Code"): 0.35,  # drop
     dimension_id("Search Term"): 1.8,  # spike
-    "dataset/ds_app": 0.55,  # the app dataset got fewer events
+    # A derived field built from Campaign Code drops with it, so its alert is listed under it.
+    dimension_id("Campaign Channel"): 0.38,
+    # The app dataset got fewer events, and most of its components dropped with it: a dataset
+    # event.
+    "dataset/ds_app": 0.55,
+    metric_id("Logins"): 0.5,
+    metric_id("Chat Starts"): 0.52,
 }
 # Components that stopped this many days before the run date, so the alerts show since when
 # they have held.
@@ -156,21 +163,32 @@ SOURCE_OF = {
     dimension_id("Membership Tier"): "ds_crm",
     dimension_id("Content Author"): "ds_content",
     dimension_id("Content Category"): "ds_content",
-    dimension_id("Previous Page"): None,
+    metric_id("Logins"): "ds_app",
+    metric_id("Chat Starts"): "ds_app",
+    dimension_id("Campaign Channel"): None,
 }
+# The fields that each derived field reads, by schema path.
+DERIVED_FROM = {dimension_id("Campaign Channel"): ["campaign_code"]}
+# An admin changed the ID of a metric after the earlier runs. Its schema path stayed, so run 7
+# lists it as renamed. The earlier runs have the old ID.
+RENAMED = {metric_id("Newsletter Sign-ups"): "metrics/email_signups"}
+FIXED_PATH = {metric_id("Newsletter Sign-ups"): "newsletter.signups"}
 # Events per day of each event dataset, before the weekly pattern.
 DATASET_BASE = {"ds_web": 410000, "ds_app": 52000}
 
 
 def _row(cid: str, name: str, kind: str) -> dict:
     """A component as the list of a data view gives it, with made-up fields."""
-    path = cid.split("/", 1)[1]
+    path = FIXED_PATH.get(cid, cid.split("/", 1)[1])
     row = {"id": cid, "name": name, "schemaPath": path, "sourceFieldId": path}
     if kind == "metric":
         row["type"] = "int"
     dataset = SOURCE_OF.get(cid, "ds_web")
     if dataset is None:
         row["sourceFieldType"] = "derived"
+        row["fieldDefinition"] = [
+            {"func": "raw-field", "id": f, "label": f} for f in DERIVED_FROM.get(cid, [])
+        ]
     else:
         row["dataSetIds"] = [dataset]
         row["dataSetType"] = DATASETS[dataset].type
@@ -275,17 +293,18 @@ def add_earlier_runs(
 
     They come first, so the main run is run 7, and the Earlier runs table has something to show.
     """
+    old = [replace(c, id=RENAMED.get(c.id, c.id)) for c in comps]
     for back in range(6, 0, -1):
         today = TODAY - timedelta(days=back)
         rid = store.create_run("example.prod", name, None, today, "US/Pacific", version)
-        store.add_components(rid, comps)
+        store.add_components(rid, old)
         store.add_groups(rid, groups(comps))
         store.add_datasets(rid, list(DATASETS.values()))
         start, end = today - timedelta(days=91), today - timedelta(days=1)
         store.add_daily_values(
             rid,
             [
-                v
+                replace(v, component_id=RENAMED.get(v.component_id, v.component_id))
                 for v in values
                 if start <= v.day <= end and not v.component_id.startswith("individual/")
             ],
@@ -349,10 +368,13 @@ SCENES = [
     (
         "Alerts",
         "Know what<br>to check.",
-        "Unusual values come first, with how far each one is from the expected value and how many days in a row it held.",
-        "Copy the alert summary<br>Paste it into an email or chat",
+        "A dataset that dropped is named first. A derived field is listed under the field it is built from, so one break counts once.",
+        "Dataset events · Since when each alert held<br>Copy the summary into an email or chat",
         "document.getElementById('tab-alerts').click();",
-        ["#panel-alerts"],
+        [
+            "#alerts .dataset-events",
+            "#alerts section[aria-labelledby=unusual-title]",
+        ],
         "light",
     ),
     (
