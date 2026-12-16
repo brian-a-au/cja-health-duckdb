@@ -91,31 +91,32 @@ Run it before the change to see the problem, and again after the change to see i
 
 ## Release a new version
 
-The tool is published on PyPI as `cja-health-duckdb`. The first release, 0.1.0, is not out yet, and the GitHub repository does not exist yet. The branch rule for `main`, the two tag rulesets and the trusted publisher below must be set up before the first tag is pushed. Pushing a signed tag `vX.Y.Z` starts `.github/workflows/release.yml`. The tag push publishes to PyPI with no further approval, so the tag is the release decision. Push it only after the maintainer gave the go for that exact commit on `main`. The workflow works like the release workflow of sdr-visualizer, and has four jobs:
+The tool is published on PyPI as `cja-health-duckdb`. The first release, 0.1.0, is not out yet. The GitHub repository is private until then. The repository already has the two tag rulesets and the `pypi` environment that the release standard asks for. The branch rule for `main` and the trusted publisher on PyPI must be set up before the first tag is pushed. Pushing a signed tag `vX.Y.Z` starts `.github/workflows/release.yml`. The tag push publishes to PyPI with no further approval, so the tag is the release decision. Push it only after the maintainer gave the go for that exact commit on `main`. The workflow works like the release workflow of sdr-visualizer, and has six jobs. Each job runs only when the jobs before it passed:
 
-1. **build** checks and builds the package:
+1. **checks** checks the tag and the code:
    - checks that the tagged commit is on `main`
    - checks with the GitHub API that the tag is an annotated tag with the pushed name, that it points to the tagged commit, and that GitHub verified its signature. A tag that is not annotated or not signed stops the release at once. Only a failed API call is tried again, up to 3 more times, so each call is made at most 4 times.
    - runs `scripts/check_version_sync.py`, on a tag push and on a dry run. It checks that `known-differences.json` in its field `tool_version` and `uv.lock` hold the version in `pyproject.toml`. It names each file that differs, with both versions. The lint workflow runs it for every pull request too, so a pull request shows a mismatch before a release.
    - runs lint and the tests
    - checks that the tag matches the version in `pyproject.toml`, and that `CHANGELOG.md` has a section for it
-   - builds the wheel and the source package
+2. **build** writes the release notes, builds the wheel and the source package, and writes their SHA-256 sums. It keeps the files for the later jobs.
+3. **check-dist** checks the built files:
+   - checks the SHA-256 sums
    - checks that every link in the README is a full web address, so the links work on PyPI
    - installs the wheel in a new environment, runs `chd --help`, and checks that the installed package has the version in `pyproject.toml`. The check reads the version of the installed package with Python. `chd --version` prints the same version.
    - runs `scripts/check_wheel.py` with the installed wheel. It makes a database with one run of made-up data, and runs `chd runs`, `chd alerts` and `chd render` on it. So the release stops when the wheel lacks `views.sql`, the template or the page files. It needs no credential and no network.
-   - writes SHA-256 sums
-2. **publish** uploads the same files to PyPI with trusted publishing, so no PyPI token is stored anywhere. It runs in the `pypi` environment, which accepts only tags `v*.*.*`. It does not wait for an approval, so a pushed tag goes to PyPI as soon as the build job passes. PyPI trusts this publisher: owner `brian-a-au`, repository `cja-health-duckdb`, workflow `release.yml` and environment `pypi`.
-3. **github-release** creates the GitHub release with the files, the sums and the changelog section as its notes. It runs only after the upload.
-4. **verify** checks the release after the upload. The GitHub release must hold the built files and `SHA256SUMS`, with the same sums. PyPI must hold the same files with the same SHA-256 digests, and an attestation for each file. PyPI can take a few minutes to list every file of a new version, so the check tries 20 times, 30 seconds apart. Every network call of the job has a time limit, and a failed call is tried again a few times. A failure here comes after the upload, so it cannot stop the release. It shows that the published files differ from the checked ones.
+4. **publish** checks the sums again and uploads the same files to PyPI with trusted publishing, so no PyPI token is stored anywhere. It runs in the `pypi` environment, which accepts only tags `v*.*.*`. It does not wait for an approval, so a pushed tag goes to PyPI as soon as the jobs before it pass. PyPI trusts this publisher: owner `brian-a-au`, repository `cja-health-duckdb`, workflow `release.yml` and environment `pypi`.
+5. **github-release** creates the GitHub release with the files, the sums and the changelog section as its notes. It runs only after the upload.
+6. **verify** checks the release after the upload. The GitHub release must hold the built files and `SHA256SUMS`, with the same sums. PyPI must hold the same files with the same SHA-256 digests, and an attestation for each file. PyPI can take a few minutes to list every file of a new version, so the check tries 20 times, 30 seconds apart. Every network call of the job has a time limit, and a failed call is tried again a few times. A failure here comes after the upload, so it cannot stop the release. It shows that the published files differ from the checked ones.
 
-A gate is a step of the build job. A failed gate fails the build job, and then the upload and the later jobs do not run. `tests/test_packaging.py` checks that the upload needs the build job and that each gate is in it.
+A gate is a step of `checks`, `build` or `check-dist`. A failed gate fails its job, and then the upload and the later jobs do not run. `tests/test_packaging.py` checks that the upload needs these jobs and that each gate is in one of them.
 
 To release:
 
 1. In a pull request, set the new `version` in `pyproject.toml`, run `uv lock`, put the same version in `tool_version` of `known-differences.json`, and add a section to `CHANGELOG.md`, e.g., `## 0.2.0 (2026-12-01)`. `uv run python scripts/check_version_sync.py` fails until `uv.lock` and `known-differences.json` hold the new version. Also put the new tag in the download links of the alert scripts in `docs/email-alerts.md` and `docs/slack-alerts.md`, e.g., `v0.2.0`. `test_script_downloads_link_to_the_release_of_this_version` fails until you do. The links work once the tag is pushed. The same two pages also write the version in their text. Put the new tag in the sentence "The link holds a version", and the next patch version, e.g., `v0.2.1`, in the sentence about a newer `chd`. `test_script_download_pages_name_this_version_in_their_text` fails until you do. Follow [Semantic Versioning](https://semver.org/). Until 1.0.0, raise the minor version, e.g., 0.2.0, for a change that can break a user's file or script: a new database layout, or a changed or removed command or option. Raise the patch version, e.g., 0.1.1, for fixes and for additions that break nothing, e.g., a new command.
 2. If the release changes how the tool reads Adobe, e.g., a changed expansion, run the [live check](#check-a-change-against-adobe) on the branch before you merge. Use one data view that the change touches, and send no other request to that data view before the check. Write the result in the pull request as counts, without the data view ID or component names, because the repository is public. Do not release while the script reports a NULL that the change should fill.
 3. Squash the pull request into one commit on `main` with `gh pr merge --squash`, and wait for the checks on `main` to pass.
-4. Optionally, open the release workflow on GitHub and choose "Run workflow". It runs the build job only, as a dry run, and uploads nothing. Nothing waits for an approval after the tag, so this is the last check before the upload.
+4. Optionally, open the release workflow on GitHub and choose "Run workflow". It runs `checks`, `build` and `check-dist` only, as a dry run, and uploads nothing. Nothing waits for an approval after the tag, so this is the last check before the upload.
 5. Get the maintainer's go for the release commit on `main`, by its hash. The tag push publishes to PyPI with no further approval. An AI coding agent may carry out these steps, the tag push included, only when the maintainer asks for that version in the same session. A run that nobody watches, e.g., a scheduled job, never pushes a release tag.
 6. Make a signed, annotated tag on the release commit, check its signature with `git tag -v`, and push only that tag. Put the full hash of the release commit in place of `<release commit>`:
 
@@ -126,7 +127,7 @@ To release:
    git push origin v0.2.0
    ```
 
-7. Watch the run in the Actions tab. The upload starts as soon as the build job passes, and the verify job checks the result.
+7. Watch the run in the Actions tab. The upload starts as soon as `check-dist` passes, and the verify job checks the result.
 8. Check the page on PyPI and the GitHub release. Try the release from a clean shell: `uvx --from cja-health-duckdb chd --help`.
 
 Two rulesets on GitHub guard the release tags:
