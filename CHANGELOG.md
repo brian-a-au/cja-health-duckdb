@@ -25,3 +25,4 @@ The first release. `chd` checks the health of a Customer Journey Analytics data 
 - `chd check --data-view` also tests the filter that counts a dimension. On some data views Adobe refuses it, and a run then checks only the metrics. `chd run` prints a warning in that case.
 - The default dimension of the Individual Component Summary is the page name field, else a dimension named Page, else the first dimension that is not a time dimension.
 - The Individual Component Summary has no browser and device tables, because their item IDs exist only in Adobe Analytics.
+- Every value shows as a plain number. The CJA API does not say which currency a metric uses, so the report shows no currency sign.
