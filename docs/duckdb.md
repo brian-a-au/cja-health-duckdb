@@ -104,7 +104,7 @@ Every row carries its `run_id`, so you can always tell which run it came from.
 | `runs` | Data view ID and name, segment, run date, whether `--date` set the run date, time zone, the version of `chd`, status, start and end times, and the days of `--lag-days` |
 | `datasets` | The ID, name and type of each dataset of the data view's connection |
 | `left_out` | The ID, name and kind of each component that `--include` or `--exclude` left out of the run |
-| `components` | The dimensions and metrics that were checked, with their names, groups and metric types |
+| `components` | The dimensions and metrics that were checked, with their names, groups and metric types. `built_from` lists the components of the run that a derived field is built from |
 | `daily_values` | One row per component per day: the value, Adobe's expected value and range, and whether Adobe flagged it |
 | `pairs` | The Individual Component Summary pairs: one dimension by one metric each |
 | `top_items` | The top 100 values of each pair, for yesterday and for the 90 days before |
@@ -200,6 +200,8 @@ The last four columns say since when each alert has held:
 - `days`: the number of days from `since` to the alert's day, both counted.
 - `at_least`: true when the day before `since` cannot be judged, so the alert may have started earlier. That day is not in the run's 91 days, or it has no value. A day before `first_data` can be judged: it is never an alert, so the streak stops there. For a flag, the method gave it no expected value. For a large drop or spike, it is older than the last 7 days, which are the only days with a weekday average. So a drop on all 7 days has `days` 7 and `at_least` true.
 - `is_new`: true when the alert started on its own day, so `days` is 1 and `at_least` is false.
+
+The column `also` lists the derived fields whose alerts are listed under the alert, each with its `component_id`, `name` and `alert`. A derived field's alert goes there when a component in its `built_from` alerts on the same day, so that one break counts once. Of several such components, the first by ID gets it. The derived field then has no row of its own, and it counts in no event. `also` is an empty list for most alerts.
 
 With `for_day`, the streak ends on that day. The rows do not put the new alerts first. Add `ORDER BY is_new DESC` to put the new alerts first, as the report, `chd alerts` and the email do:
 

@@ -355,7 +355,7 @@ def test_events_follow_the_anomaly_method(tmp_path, method, sensitivity):
 def test_the_columns_of_the_macros(tmp_path):
     store, rid = _store(tmp_path, {"zero": 10, "quiet": 10})
     cols = [d[0] for d in store.con.execute("FROM alerts(?)", [rid]).description]
-    assert cols[-5:] == ["since", "days", "at_least", "is_new", "event"]
+    assert cols[-6:] == ["since", "days", "at_least", "is_new", "event", "also"]
     cols = [d[0] for d in store.con.execute("FROM data_view_events(?)", [rid]).description]
     assert cols == [
         "run_id",

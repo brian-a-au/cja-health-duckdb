@@ -2224,6 +2224,7 @@ def test_the_new_columns_come_after_the_old_ones(since_run):
         "at_least",
         "is_new",
         "event",
+        "also",
     ]
 
 

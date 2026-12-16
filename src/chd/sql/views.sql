@@ -232,6 +232,11 @@ FROM local;
 -- zero, low, high, drop or spike. The macro data_view_events gives one row for each event. The
 -- numbers 10 and 0.5 must match EVENT_MIN and EVENT_SHARE in src/chd/summary.py.
 --
+-- A derived field's alert is listed under a component that the field is built from, when that
+-- component alerts on the same day, so that one break counts once. Of several such components,
+-- the first by ID wins. The derived field then has no row of its own. The row of the component
+-- lists it in also, with its name and its alert, and it counts in no event.
+--
 -- src/chd/summary.py and src/chd/render/static/report.js hold the same rules for the report,
 -- and tests check that all three agree.
 CREATE OR REPLACE MACRO alerts(run_number, threshold := 0.30, spike_threshold := 0.50, min_usual := 10,
@@ -273,10 +278,29 @@ listed AS (
         AND (anomaly IS NOT NULL OR zero OR (usual >= min_usual
             AND (pct_vs_usual < -threshold OR pct_vs_usual > spike_threshold)))
 ),
+-- The alerts of derived fields that are listed under a component they are built from.
+folded AS (
+    SELECT l.component_id, min(s.source_id) AS under
+    FROM listed l
+    JOIN (SELECT component_id, unnest(built_from) AS source_id
+        FROM components WHERE run_id = run_number) s ON s.component_id = l.component_id
+    JOIN listed p ON p.component_id = s.source_id
+    GROUP BY l.component_id
+),
+also AS (
+    SELECT f.under AS component_id,
+        list({'component_id': l.component_id, 'name': l.name, 'alert': l.alert}
+            ORDER BY l.component_id) AS also
+    FROM folded f JOIN listed l USING (component_id)
+    GROUP BY f.under
+),
+kept AS (
+    FROM listed WHERE component_id NOT IN (SELECT component_id FROM folded)
+),
 -- Each alert with each day from its own day back to the day before the run's 91 days.
 back AS (
     SELECT l.component_id, l.day AS alert_day, l.condition, l.day - b.n::INTEGER AS day
-    FROM listed l JOIN runs r ON r.run_id = l.run_id, range(0, 93) b(n)
+    FROM kept l JOIN runs r ON r.run_id = l.run_id, range(0, 93) b(n)
     WHERE l.day - b.n::INTEGER >= r.today - 92
 ),
 -- Whether the condition held on each of those days: yes, no, or unknown when the day cannot
@@ -315,7 +339,7 @@ collected AS (
     SELECT count(DISTINCT component_id) AS n FROM days WHERE NOT unused AND alerts
 ),
 grouped AS (
-    SELECT condition FROM listed, collected
+    SELECT condition FROM kept, collected
     GROUP BY condition, collected.n
     HAVING count(*) >= 10 AND count(*) >= 0.5 * collected.n
 )
@@ -325,10 +349,12 @@ SELECT l.run_id, l.day, l.component_id, l.name, l."group", l.metric_type, l.valu
     l.day - b.day AS days,
     b.state = 'unknown' AS at_least,
     l.day - b.day = 1 AND b.state = 'no' AS is_new,
-    g.condition AS event
-FROM listed l
+    g.condition AS event,
+    coalesce(a.also, []) AS also
+FROM kept l
 JOIN breaks b ON b.component_id = l.component_id AND b.alert_day = l.day
 LEFT JOIN grouped g ON g.condition = l.condition
+LEFT JOIN also a ON a.component_id = l.component_id
 ORDER BY l.alert DESC, l."group", l.component_id;
 
 -- The data view events of one run on one day, from the event column of alerts, with the same

@@ -490,3 +490,6 @@ button.spark:focus-visible { outline: 2px solid var(--focus); outline-offset: 1p
 .event-line { margin: 0 0 6px; font-weight: 600; }
 .event-rows > summary { margin-bottom: 8px; }
 .event-note { margin-top: 0; }
+
+/* ---- a derived field's alert listed under its source, in the name cell ---- */
+.also { display: block; color: var(--text-2); font-size: 0.85rem; margin-top: 2px; }

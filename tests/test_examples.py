@@ -249,7 +249,7 @@ def test_send_alerts_uses_port_587_for_an_empty_smtp_port(tmp_path, monkeypatch,
 def test_the_rules_text_gives_the_exact_percent():
     """--threshold 0.275 is 27.5 percent, as chd alerts uses it, not a rounded 28 percent."""
     mod = _load("send_alerts")
-    rows = [("Large drop", "n", "metrics/x", 10.0, 1.0, -90.0, "", True, None, "2026-11-06")]
+    rows = [("Large drop", "n", "metrics/x", 10.0, 1.0, -90.0, "", True, None, "", "2026-11-06")]
     text = mod.build([("dv_1", "Data view", rows)], 0.275, 0.5, "Adobe.").get_body(("plain",))
     rules = text.get_content()
     assert "more than 27.5% below" in rules and "more than 50% above" in rules
@@ -1786,3 +1786,32 @@ def test_the_inert_of_each_script_is_the_rule_of_chd(name):
     text = "".join(chr(c) for c in range(0x3000)) + UNSAFE_DATA_VIEW + chr(0x2069) + chr(0x10FFFF)
     assert mod.inert(text) == inert(text)
     assert mod.inert(UNSAFE_DATA_VIEW) == "rs?[2J?one"
+
+
+def test_the_email_lists_a_derived_field_under_its_source():
+    mod = _load("send_alerts")
+    also = [{"component_id": "metrics/d", "name": "D", "alert": "dropped to zero"}]
+    run = {
+        "day": "2026-11-06",
+        "alerts": [
+            {
+                "alert": "large drop",
+                "name": "E",
+                "component_id": "metrics/event1",
+                "usual": 100.0,
+                "value": 50.0,
+                "pct_vs_usual": -0.5,
+                "also": also,
+            },
+        ],
+    }
+    [row] = mod._rows(run)
+    lines, table = mod._table([row])
+    assert lines == [
+        "- large drop: E (metrics/event1), weekday average 100, actual 50 -50.0%",
+        "  Also listed here, built from it: dropped to zero: D (metrics/d).",
+    ]
+    assert (
+        "<td style='padding:4px 8px'>E. Also listed here, built from it: dropped to zero: D "
+        "(metrics/d).</td>"
+    ) in table

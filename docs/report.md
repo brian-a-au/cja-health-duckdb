@@ -364,6 +364,8 @@ This tab lists the alerts for one day. It starts on yesterday, and the Day picke
 
 A day before the first day on which a component had data in the run is never an alert, with any method. A new component, e.g., a dimension that started to collect data 3 days ago, was 0 on every day before. Those days are not drops to zero, and a flag on them is not an unusual value. The component is not listed as "Never collected data" either, because it has data on later days.
 
+A derived field's alert is listed under a component that the field is built from, when that component alerts on the same day. The name cell of the component then says "Also listed here, a derived field built from it", with the derived field and its alert. The derived field has no row of its own in the lists, and the tiles and the events count the break once. When the component does not alert, e.g., because the slider is past its drop, the derived field is listed on its own. The component tables still show the derived field's own values and flags.
+
 ### New and ongoing alerts
 
 Each alert list has a "Since" column. It says on which day the alert started and for how many days it has held, up to the chosen day, e.g., "Nov 4, 3 days". An alert that started on the chosen day says "New". In each list, the new alerts come first. The heading of each list counts them, e.g., "3 components, 1 new", and so does each alert tile at the top, e.g., "1 new".
