@@ -1598,9 +1598,9 @@ def test_jump_links_go_to_each_group(chrome, showcase, tmp_path):
     assert got["label"] == "Jump to a group"
     # One link for each group of the run, with its title from the page data.
     assert [link["text"] for link in got["links"]] == [
-        "Metrics from App events (event dataset) 1",
+        "Metrics from App events (event dataset) 3",
         "Dimensions from App events (event dataset) 1",
-        "Metrics from Web events (event dataset) 23",
+        "Metrics from Web events (event dataset) 21",
         "Dimensions from Web events (event dataset) 20",
         "Dimensions from Content catalog (lookup dataset) 2",
         "Dimensions from CRM profiles (profile dataset) 1",
@@ -1610,15 +1610,16 @@ def test_jump_links_go_to_each_group(chrome, showcase, tmp_path):
         assert link["target"] == "H3:" + link["text"].rsplit(" ", 1)[0]
     assert got["hash"] == got["links"][1]["href"] and 0 <= got["top"] < 20
     # The counts follow the "Show only flagged" filter.
-    # The flagged ones are the 3 metrics and 2 dimensions of before, in their datasets.
+    # The flagged ones are the 5 metrics and 3 dimensions of before, in their datasets. The
+    # derived dimension is flagged too, though its alert is listed under Campaign Code.
     assert got["flagged"] == [
-        "Metrics from App events (event dataset) 1",
+        "Metrics from App events (event dataset) 3",
         "Dimensions from App events (event dataset) 0",
         "Metrics from Web events (event dataset) 2",
         "Dimensions from Web events (event dataset) 2",
         "Dimensions from Content catalog (lookup dataset) 0",
         "Dimensions from CRM profiles (profile dataset) 0",
-        "Derived dimensions 0",
+        "Derived dimensions 1",
     ]
 
 
@@ -1694,7 +1695,8 @@ pick.dispatchEvent(new Event("change"));
 out.chartPicked = document.querySelector("#dimension-chart .chart-readout").textContent;
 d.selectedIndex = 0;
 d.dispatchEvent(new Event("change"));
-document.querySelector("#calendar .calendar-top tbody tr button").click();
+// The second row, because the first is the day already chosen.
+document.querySelector("#calendar .calendar-top tbody tr:nth-child(2) button").click();
 out.topclick = cal().picked;
 return out;
 """
@@ -1705,16 +1707,25 @@ def test_the_calendar_shows_alerts_by_day(chrome, showcase, tmp_path):
     got = run_probe(chrome, render_html(build_view(*showcase)), CALENDAR_PROBE, tmp_path)
     first = got["first"]
     assert len(first["cells"]) == 91
-    # The most alerts in a day is 6, so 6 and 5 are the darkest, 2 is the second, 1 the first.
+    # The most alerts in a day is 7, so 7 and 6 are the darkest, 2 is the second, 1 the first.
     assert first["cells"]["2026-10-15"] == "l4" and first["cells"]["2026-11-06"] == "l4"
     assert first["cells"]["2026-09-21"] == "l2" and first["cells"]["2026-11-04"] == "l1"
     assert first["cells"]["2026-10-01"] == "l0"
     assert first["picked"] == "2026-11-06"
     assert first["weekdays"] == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    assert first["readout"] == "Fri, Nov 6, 2026: 5 components with an alert."
-    assert [lst[0] for lst in first["lists"]] == [
-        "Below the expected range (3)",
-        "Above the expected range (2)",
+    # The derived field Campaign Channel is flagged with Campaign Code, the field it is built
+    # from, so it is left out.
+    assert first["readout"] == "Fri, Nov 6, 2026: 7 components with an alert."
+    assert first["lists"] == [
+        [
+            "Below the expected range (5)",
+            "App Crash Reports",
+            "Chat Starts",
+            "Logins",
+            "Orders",
+            "Campaign Code",
+        ],
+        ["Above the expected range (2)", "Cart Adds", "Search Term"],
     ]
     assert got["label"].startswith("Alerts by day for the 13 weeks ending Fri, Nov 6.")
     # Left and right move a week. Up and down move a day.
@@ -1743,13 +1754,13 @@ def test_the_calendar_shows_alerts_by_day(chrome, showcase, tmp_path):
     assert got["chartPicked"].startswith("Wed, Nov 4, 2026: ")
     # The days with the most alerts: most first, then the newest.
     assert [row[0] for row in first["top"]] == [
+        "Fri, Nov 6",
         "Fri, Oct 16",
         "Thu, Oct 15",
-        "Fri, Nov 6",
         "Tue, Sep 22",
         "Mon, Sep 21",
     ]
-    assert first["top"][2] == ["Fri, Nov 6", "3", "2", "0", "5"]
+    assert first["top"][0] == ["Fri, Nov 6", "5", "2", "0", "7"]
     assert got["topclick"] == "2026-10-16"
 
 
@@ -1928,10 +1939,10 @@ def test_earlier_runs_follow_the_slider(chrome, showcase, tmp_path):
     rows = got["30"]["rows"]
     assert [r[0] for r in rows] == ["Run 7 (this run)"] + [f"Run {n}" for n in range(6, 0, -1)]
     assert [r[1] for r in rows[:2]] == ["Fri, Nov 6, 2026", "Thu, Nov 5, 2026"]
-    # This run's row is the same as the tiles: 49 checked, 2 above, 3 below, no large drop or
-    # spike, 5 in all.
-    assert rows[0][2:] == ["49", "2", "3", "0", "0", "0", "5", "0"]
-    assert got["30"]["bars"][:3] == ["100%", "20%", "20%"]
+    # This run's row is the same as the tiles: 49 checked, 2 above, 5 below, no large drop or
+    # spike, 7 in all. The derived field Campaign Channel counts once, with Campaign Code.
+    assert rows[0][2:] == ["49", "2", "5", "0", "0", "0", "7", "0"]
+    assert got["30"]["bars"][:3] == ["100%", "14.2857%", "14.2857%"]
     # At 10 percent, the run for Nov 5 has 3 large drops. One is Video Completes, which falls
     # a little each week.
     nov5 = view["history"][1]
