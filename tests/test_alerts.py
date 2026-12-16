@@ -228,6 +228,7 @@ def test_json_holds_the_run_and_every_column_of_the_macro(tmp_path, capsys):
     # chd 0.1.13 added the data view events. This run has none.
     events = run.pop("events")
     assert events == []
+    assert run.pop("dataset_events") == []
     assert run == {
         "run_id": 1,
         "data_view_id": "dv_1",
@@ -1045,7 +1046,7 @@ def test_the_current_views_are_made_for_the_session_only(tmp_path):
         ).split(";")
         if s.strip()
     ]
-    assert len(statements) == 5
+    assert len(statements) == 6
     assert all(s.startswith("CREATE OR REPLACE TEMP ") for s in statements)
 
 

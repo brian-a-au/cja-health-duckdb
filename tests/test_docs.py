@@ -177,10 +177,10 @@ def test_the_storage_pages_name_every_table_macro():
     """docs/runs.md and the glossary of docs/duckdb.md list the views and macros of a file."""
     sql = (ROOT / "src" / "chd" / "sql" / "views.sql").read_text(encoding="utf-8")
     macros = re.findall(r"CREATE OR REPLACE MACRO (\w+)", sql)
-    assert len(macros) == 3
+    assert len(macros) == 4
     runs = (ROOT / "docs" / "runs.md").read_text(encoding="utf-8")
     glossary = (ROOT / "docs" / "duckdb.md").read_text(encoding="utf-8")
-    assert "two views and three table macros" in runs
+    assert "two views and four table macros" in runs
     for name in macros:
         assert f"`{name}()`" in runs, f"runs.md does not name {name}()"
         assert re.search(rf"^\| Views and table macros \|.*`{name}\(\)`", glossary, re.MULTILINE)

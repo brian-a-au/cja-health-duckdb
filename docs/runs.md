@@ -61,7 +61,7 @@ Every row carries its run number, `run_id`. The tables are:
 | `schema_version` | The version of this layout |
 | `views_version` | The version of the views and the macros |
 
-The file also holds two views and three table macros for your own SQL: `latest_runs`, `component_days`, `alerts()`, `data_view_events()` and `anomaly_days()`. They follow the same rules as the report. The [DuckDB guide](duckdb.md) explains them, with recipes.
+The file also holds two views and four table macros for your own SQL: `latest_runs`, `component_days`, `alerts()`, `data_view_events()`, `dataset_events()` and `anomaly_days()`. They follow the same rules as the report. The [DuckDB guide](duckdb.md) explains them, with recipes.
 
 ## Layout versions
 

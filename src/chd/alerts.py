@@ -18,7 +18,12 @@ from typing import Any, TextIO
 from chd.config import ConfigError
 from chd.dates import today_in_zone
 from chd.store import BIGINT_MAX, BIGINT_MIN, Store
-from chd.summary import ANOMALY_LABELS, DEFAULT_ANOMALY_METHOD, DEFAULT_SENSITIVITY
+from chd.summary import (
+    ANOMALY_LABELS,
+    DEFAULT_ANOMALY_METHOD,
+    DEFAULT_SENSITIVITY,
+    dataset_title,
+)
 from chd.text import inert
 
 FORMATS = ("text", "json", "csv")
@@ -75,6 +80,9 @@ ALERT_FIELDS = (
     "event",
     "also",
 )
+# The columns of the dataset_events() macro without run_id and day, which are those of the run.
+# The JSON adds text, the sentence that the text output prints.
+DATASET_EVENT_FIELDS = ("dataset_id", "name", "type", "alerts", "components")
 # The columns of the data_view_events() macro without run_id and day, which are those of the run.
 # The JSON adds text, the sentence that the text output prints.
 EVENT_FIELDS = (
@@ -105,11 +113,13 @@ class Rules:
 @dataclass
 class RunAlerts:
     """One run, with the fields of RUN_FIELDS, its alerts, with the fields of ALERT_FIELDS, and
-    its data view events, with the fields of EVENT_FIELDS and text."""
+    its data view events, with the fields of EVENT_FIELDS and text, and its dataset events, with
+    the fields of DATASET_EVENT_FIELDS and text."""
 
     run: dict[str, Any]
     alerts: list[dict[str, Any]]
     events: list[dict[str, Any]] = field(default_factory=list)
+    dataset_events: list[dict[str, Any]] = field(default_factory=list)
 
 
 def counts_line(day: date, counts: dict[str, int]) -> str:
@@ -266,6 +276,7 @@ def read_alerts(
     )
     rows = _rows(store, "FROM alerts" + options[0], options[1])
     events = _rows(store, "FROM data_view_events" + options[0], options[1])
+    by_dataset = _rows(store, "FROM dataset_events" + options[0], options[1])
     fields = {
         "run_id": run["run_id"],
         "data_view_id": run["data_view_id"],
@@ -289,13 +300,25 @@ def read_alerts(
             {**{k: e[k] for k in EVENT_FIELDS}, "text": event_text(e, fields["day"], rules)}
             for e in events
         ],
+        [
+            {
+                **{k: e[k] for k in DATASET_EVENT_FIELDS},
+                "text": dataset_event_text(e, fields["day"]),
+            }
+            for e in by_dataset
+        ],
     )
 
 
 def only_new(result: RunAlerts) -> RunAlerts:
     """The run with only the alerts that are new on its day. Every event stays, so that a
     problem that started before the day still gets its line."""
-    return RunAlerts(result.run, [a for a in result.alerts if a["is_new"]], result.events)
+    return RunAlerts(
+        result.run,
+        [a for a in result.alerts if a["is_new"]],
+        result.events,
+        result.dataset_events,
+    )
 
 
 def json_value(value: Any) -> Any:
@@ -315,6 +338,9 @@ def write_json(results: list[RunAlerts], out: TextIO) -> None:
             {
                 **{k: json_value(v) for k, v in r.run.items()},
                 "events": [{k: json_value(v) for k, v in e.items()} for e in r.events],
+                "dataset_events": [
+                    {k: json_value(v) for k, v in e.items()} for e in r.dataset_events
+                ],
                 "alerts": [{k: json_value(v) for k, v in a.items()} for a in r.alerts],
             }
             for r in results
@@ -426,6 +452,17 @@ def event_text(e: dict[str, Any], day: date, rules: Rules) -> str:
     return f"{head} For {k} of them, this started on {start}. For {others}."
 
 
+def dataset_event_text(e: dict[str, Any], day: date) -> str:
+    """The sentence of a dataset event, e.g., "12 of the 20 components of Web events (event
+    dataset) that collected data and can raise alerts had an alert on 2026-11-06." e has the
+    fields of DATASET_EVENT_FIELDS."""
+    title = dataset_title(e["dataset_id"], e["name"], e["type"])
+    return (
+        f"{e['alerts']} of the {e['components']} components of {title} that collected data "
+        f"and can raise alerts had an alert on {day}."
+    )
+
+
 def new_line(day: date, new: int) -> str:
     """For example "3 of these alerts are new on 2026-11-07"."""
     verb = "is" if new == 1 else "are"
@@ -509,6 +546,7 @@ def write_text(
                     else f"{more} more alerts of this event are not listed. Add --every-alert "
                     "to list them.\n"
                 )
+        out.writelines(f"Dataset event: {inert(e['text'])}\n" for e in r.dataset_events)
         others = [a for a in r.alerts if a["event"] is None]
         if r.events and others:
             out.write("Other alerts:\n")

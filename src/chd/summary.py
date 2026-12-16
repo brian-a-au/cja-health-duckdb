@@ -43,6 +43,11 @@ MIN_SAMPLE = 8
 # and the tests at the limits in tests/test_events.py fail when they differ.
 EVENT_SHARE = 0.5
 EVENT_MIN = 10
+# A dataset event is a dataset with at least DATASET_EVENT_MIN alerts of any kind on one day,
+# from at least EVENT_SHARE of its components that collected data and can raise alerts. The
+# dataset_events macro in views.sql writes both numbers itself, and the page reads them from its
+# data. tests/test_dataset_events.py fails when they differ.
+DATASET_EVENT_MIN = 3
 # The earlier runs that a report lists, newest first.
 HISTORY_RUNS = 30
 # Warn when a run sees more than this share fewer components of a group than the run before.
@@ -928,6 +933,27 @@ ORDER BY n.kind = 'dimension', lower(n.name), n.component_id
 """
 
 
+_EVENT_DATASETS_SQL = """
+WITH members AS (
+    SELECT DISTINCT component_id, unnest(dataset_ids) AS dataset_id
+    FROM components WHERE run_id = $run_id AND coalesce(alerts, true)
+)
+SELECT m.dataset_id, any_value(d.name) AS name, any_value(d.type) AS type,
+    list(m.component_id ORDER BY m.component_id) AS members
+FROM members m
+LEFT JOIN datasets d ON d.run_id = $run_id AND d.dataset_id = m.dataset_id
+GROUP BY m.dataset_id
+ORDER BY lower(coalesce(any_value(d.name), m.dataset_id)), m.dataset_id
+"""
+
+
+def dataset_title(dataset_id: str, name: str | None, kind: str | None) -> str:
+    """How the texts name a dataset, e.g., "Web events (event dataset)", or its ID without a
+    name."""
+    shown = name or dataset_id
+    return f"{shown} ({kind} dataset)" if kind else shown
+
+
 def renamed_components(store: Store, run_id: int) -> list[dict[str, Any]]:
     """The components whose ID changed since the run before, each with its old ID and name.
 
@@ -1033,5 +1059,16 @@ def build_view(
         "min_usual": MIN_USUAL,
         "event_share": EVENT_SHARE,
         "event_min": EVENT_MIN,
+        "dataset_event_min": DATASET_EVENT_MIN,
+        # Each dataset with its title and its components that can raise alerts, in the order of
+        # the dataset_events macro for events of the same size.
+        "event_datasets": [
+            {
+                "id": r["dataset_id"],
+                "title": dataset_title(r["dataset_id"], r["name"], r["type"]),
+                "members": r["members"],
+            }
+            for r in _rows(store, _EVENT_DATASETS_SQL, p)
+        ],
         "component_drop_cause": DROP_CAUSE,
     }

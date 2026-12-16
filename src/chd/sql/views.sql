@@ -4,7 +4,8 @@
 -- The views are latest_runs and component_days. The macro alerts lists the alerts of a run.
 -- It reads its expected values and flags from the macro anomaly_days, which applies the
 -- anomaly method that alerts is given. The macro data_view_events groups the alerts of a run into
--- data view events.
+-- data view events, and the macro dataset_events finds the datasets most of whose components
+-- alert.
 --
 -- chd runs this file again on an existing file when VIEWS_VERSION in store.py is raised, so
 -- every statement must replace what it creates. To remove a view or a macro, add a
@@ -390,3 +391,42 @@ JOIN starts s ON s.event = l.event
 CROSS JOIN collected c
 GROUP BY l.event
 ORDER BY alerts DESC, l.event;
+
+-- The dataset events of one run on one day, with the same arguments as alerts. A dataset event
+-- is a dataset most of whose components alert on the same day, e.g., because the dataset
+-- stopped. A component belongs to each dataset in its dataset_ids, and only components that can
+-- raise alerts count. An event needs at least 3 alerts of any kind, and at least half of the
+-- components of the dataset that collected data in the run. The numbers 3 and 0.5 must match
+-- DATASET_EVENT_MIN and EVENT_SHARE in src/chd/summary.py. A derived field's alert that is
+-- listed under another component does not count. Each row is one dataset, with its name and
+-- type when the run read them. The biggest event comes first, and events of the same size come
+-- by name.
+CREATE OR REPLACE MACRO dataset_events(run_number, threshold := 0.30, spike_threshold := 0.50,
+    min_usual := 10, for_day := NULL, method := 'adobe', sensitivity := 'normal') AS TABLE
+WITH listed AS (
+    FROM alerts(run_number, threshold := threshold, spike_threshold := spike_threshold,
+        min_usual := min_usual, for_day := for_day, method := method, sensitivity := sensitivity)
+),
+members AS (
+    SELECT DISTINCT component_id, unnest(dataset_ids) AS dataset_id
+    FROM components WHERE run_id = run_number AND coalesce(alerts, true)
+),
+collected AS (
+    SELECT m.dataset_id, count(DISTINCT m.component_id) AS n
+    FROM members m
+    JOIN component_days c ON c.run_id = run_number AND c.component_id = m.component_id
+    WHERE NOT c.unused
+    GROUP BY m.dataset_id
+),
+hits AS (
+    SELECT m.dataset_id, any_value(l.run_id) AS run_id, any_value(l.day) AS day,
+        count(*) AS alerts
+    FROM listed l JOIN members m USING (component_id)
+    GROUP BY m.dataset_id
+)
+SELECT h.run_id, h.day, h.dataset_id, d.name, d.type, h.alerts, c.n AS components
+FROM hits h
+JOIN collected c USING (dataset_id)
+LEFT JOIN datasets d ON d.run_id = run_number AND d.dataset_id = h.dataset_id
+WHERE h.alerts >= 3 AND h.alerts >= 0.5 * c.n
+ORDER BY h.alerts DESC, lower(coalesce(d.name, h.dataset_id)), h.dataset_id;
