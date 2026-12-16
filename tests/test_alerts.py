@@ -410,6 +410,8 @@ CSV_HEADER = [
     "is_new",
     # chd 0.1.13 added the event of each alert.
     "event",
+    # The derived fields whose alerts are listed under the alert.
+    "also",
 ]
 
 
@@ -455,6 +457,7 @@ def test_csv_has_one_header_and_one_row_per_alert(tmp_path, capsys):
         "at_least": "false",
         "is_new": "true",
         "event": "",
+        "also": "",
     }
     assert [r[1] for r in rows[1:]] == ["dv_1"] * 4 + ["dv_2"] * 4
     # The flag comes last: it is not new.
@@ -1374,7 +1377,7 @@ def test_json_adds_the_events_and_keeps_every_alert(tmp_path, capsys):
         row.pop("run_id"), row.pop("day")
         assert alert == {k: _plain(v) for k, v in row.items()}
     assert [a["event"] for a in run["alerts"]] == [None] + ["zero"] * 12 + [None]
-    old = {k for k in run["alerts"][0] if k != "event"}
+    old = {k for k in run["alerts"][0] if k not in ("event", "also")}
     assert old == set(ALERT_FIELDS_0_1_12)
 
 
@@ -1408,9 +1411,10 @@ def test_csv_adds_the_event_of_each_alert_at_the_end(tmp_path, capsys):
     db = _event_db(tmp_path)
     assert _alerts(db, "--run", "1", "--format", "csv") == 0
     rows = list(csv.reader(io.StringIO(capsys.readouterr().out)))
-    assert rows[0] == CSV_HEADER and rows[0][-1] == "event"
+    assert rows[0] == CSV_HEADER and rows[0][-2:] == ["event", "also"]
     assert len(rows) == 1 + 14
-    assert [r[-1] for r in rows[1:]] == [""] + ["zero"] * 12 + [""]
+    assert [r[-2] for r in rows[1:]] == [""] + ["zero"] * 12 + [""]
+    assert [r[-1] for r in rows[1:]] == [""] * 14
 
 
 @pytest.mark.parametrize(("method", "sensitivity"), PAIRS)

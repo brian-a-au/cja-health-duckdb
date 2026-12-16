@@ -305,12 +305,24 @@ def _since(a: dict) -> str:
     return f"since {a['since']}, {days}"
 
 
+def _also(a: dict) -> str:
+    """The derived fields whose alerts chd lists under this alert, e.g., "Also listed here, built
+    from it: dropped to zero: Page type (variables/page_type).", or nothing. It is empty with
+    chd versions that do not give them."""
+    found = a.get("also") or []
+    if not found:
+        return ""
+    listed = "; ".join(f"{d['alert']}: {d['name']} ({d['component_id']})" for d in found)
+    return f"Also listed here, built from it: {listed}."
+
+
 def _rows(run: dict) -> list[tuple]:
     """The rows of one data view's alerts for the email: alert, name, ID, weekday average, actual,
     change in percent, since when it held, whether it is new, its data-view-wide event, and day.
     The new alerts come first. Then the alerts come by kind, and the large drops and spikes come
     with the largest drop first. The event is None outside an event, and with chd 0.1.12 and
-    older, which do not give it."""
+    older, which do not give it. The field before the day names the derived fields listed under
+    it."""
     rows = []
     for a in run["alerts"]:
         pct = None if a["pct_vs_usual"] is None else _round(a["pct_vs_usual"] * 100, 1)
@@ -318,7 +330,7 @@ def _rows(run: dict) -> list[tuple]:
         new = bool(a.get("is_new"))
         rows.append(
             (a["alert"], a["name"], a["component_id"], usual, a["value"], pct, _since(a), new)
-            + (a.get("event"), run["day"])
+            + (a.get("event"), _also(a), run["day"])
         )
     rows.sort(key=lambda r: (r[5] is None, r[5] or 0.0))
     rows.sort(key=lambda r: r[0], reverse=True)
@@ -330,12 +342,14 @@ def _table(rows: list[tuple]) -> tuple[list[str], str]:
     """The plain text lines and the HTML table for one data view's alerts."""
     text = []
     cells = []
-    for alert, name, cid, usual, value, pct, since, _new, _event, _day in rows:
+    for alert, name, cid, usual, value, pct, since, _new, _event, also, _day in rows:
         change = "" if pct is None else f"{pct:+.1f}%"
         shown = [_number(usual), _number(value)]
         line = f"- {alert}: {name} ({cid}), weekday average {shown[0]}, actual {shown[1]} {change}"
         text.append(f"{line}, {since}" if since else line)
-        cells.append([alert, name, cid, *shown, change, since])
+        if also:
+            text.append(f"  {also}")
+        cells.append([alert, f"{name}. {also}" if also else name, cid, *shown, change, since])
     th = "".join(f"<th style='text-align:left;padding:4px 8px'>{h}</th>" for h in HEADERS)
     trs = "".join(
         "<tr>"

@@ -46,12 +46,14 @@ CREATE TABLE pairs (
     run_id INTEGER, pair INTEGER, dimension VARCHAR, metric VARCHAR, dimension_name VARCHAR,
     metric_name VARCHAR, metric_type VARCHAR, added_at TIMESTAMP);
 -- source is where the component's data comes from: standard, event, summary, derived, lookup
--- or profile. alerts says whether it can raise alerts. Its values show either way.
+-- or profile. alerts says whether it can raise alerts. Its values show either way. built_from
+-- lists the components of the run that a derived field is built from.
 CREATE TABLE components (
     run_id INTEGER, component_id VARCHAR, name VARCHAR, kind VARCHAR, "group" VARCHAR,
     number INTEGER, metric_id VARCHAR, exists_dimension VARCHAR, allowed_for_reporting BOOLEAN,
     metric_type VARCHAR, source VARCHAR, dataset_ids VARCHAR[], dataset_type VARCHAR,
-    schema_path VARCHAR, source_field VARCHAR, hidden BOOLEAN, alerts BOOLEAN);
+    schema_path VARCHAR, source_field VARCHAR, hidden BOOLEAN, alerts BOOLEAN,
+    built_from VARCHAR[]);
 -- The groups of a run's components in report order, e.g., the metrics of one dataset.
 CREATE TABLE groups (run_id INTEGER, "group" VARCHAR, title VARCHAR, position INTEGER);
 CREATE TABLE daily_values (
@@ -404,9 +406,9 @@ class Store:
             "components",
             'run_id, component_id, name, kind, "group", number, metric_id, exists_dimension,'
             " allowed_for_reporting, metric_type, source, dataset_ids, dataset_type, schema_path,"
-            " source_field, hidden, alerts",
+            " source_field, hidden, alerts, built_from",
             "INTEGER, VARCHAR, VARCHAR, VARCHAR, VARCHAR, INTEGER, VARCHAR, VARCHAR, BOOLEAN,"
-            " VARCHAR, VARCHAR, VARCHAR[], VARCHAR, VARCHAR, VARCHAR, BOOLEAN, BOOLEAN",
+            " VARCHAR, VARCHAR, VARCHAR[], VARCHAR, VARCHAR, VARCHAR, BOOLEAN, BOOLEAN, VARCHAR[]",
             [
                 (
                     run_id,
@@ -426,6 +428,7 @@ class Store:
                     c.source_field,
                     c.hidden,
                     c.alerts,
+                    list(c.built_from),
                 )
                 for c in components
             ],

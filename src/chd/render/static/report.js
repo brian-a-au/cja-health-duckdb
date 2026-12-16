@@ -1688,7 +1688,7 @@
       return !a.day || a.day === on;
     });
     function plain(a) { return !a.anomaly; }
-    return {
+    return foldDerived({
       unusual: newFirst(alerts.filter(function (a) { return !!a.anomaly; })),
       drops: newFirst(alerts.filter(function (a) {
         return plain(a) && !a.zero && isLargeDrop(a.actual, a.usual, a.pct_vs_usual);
@@ -1698,7 +1698,49 @@
       })),
       zero: newFirst(alerts.filter(function (a) { return plain(a) && a.zero && !a.unused; })),
       unused: alerts.filter(function (a) { return plain(a) && a.zero && a.unused; })
-    };
+    });
+  }
+
+  // A derived field's alert is listed under a component that the field is built from, when
+  // that component alerts on the same day, so that one break counts once. Of several such
+  // components, the first by ID wins, by the rules of the alerts macro in views.sql. The
+  // lists then leave the derived field out. also holds the folded alerts of each component,
+  // each with the list it came from, and folded holds them all.
+  var BUILT_FROM = data.built_from || {};
+  var ALERT_PARTS = ["unusual", "drops", "spikes", "zero"];
+  function foldDerived(parts) {
+    var alerting = {};
+    ALERT_PARTS.forEach(function (k) {
+      parts[k].forEach(function (a) { alerting[a.component_id] = true; });
+    });
+    parts.also = {};
+    parts.folded = [];
+    ALERT_PARTS.forEach(function (k) {
+      parts[k] = parts[k].filter(function (a) {
+        var under = (BUILT_FROM[a.component_id] || []).filter(function (id) {
+          return alerting[id];
+        })[0];
+        if (!under) return true;
+        var f = { alert: a, part: k, under: under };
+        (parts.also[under] = parts.also[under] || []).push(f);
+        parts.folded.push(f);
+        return false;
+      });
+    });
+    return parts;
+  }
+  // The folded alerts of a component, e.g., "Page type (variables/page_type): 45% below the
+  // weekday average".
+  function alsoTexts(parts, cid) {
+    return (parts.also[cid] || []).map(function (f) {
+      return f.alert.name + " (" + f.alert.component_id + "): " + alertReason(f.alert);
+    });
+  }
+  function alsoSentence(parts, cid) {
+    var list = alsoTexts(parts, cid);
+    if (!list.length) return "";
+    return (list.length === 1 ? "Also listed here, a derived field built from it: " :
+      "Also listed here, derived fields built from it: ") + list.join("; ") + ".";
   }
 
   // Since when an alert has held, by the rules of the alerts macro in views.sql. An alert
@@ -1833,7 +1875,7 @@
     return of;
   }
 
-  function alertLine(a) {
+  function lineOf(a) {
     var s = "- " + a.name + " (" + a.component_id + "): " + alertReason(a) +
       ". Actual " + fmtNum(a.actual, a.metric_type);
     if (a.anomaly) {
@@ -1855,6 +1897,10 @@
   function alertText() {
     var run = data.run || {};
     var parts = splitAlerts();
+    function alertLine(a) {
+      var also = alsoSentence(parts, a.component_id);
+      return lineOf(a) + (also ? "\n  " + also : "");
+    }
     var events = dataViewEvents(parts);
     var of = eventOf(events);
     var lines = [];
@@ -1927,8 +1973,20 @@
       (count ? ", " + newCount(list) + " new" : "")));
     return h;
   }
+  // The folded alerts of the lists that are drawn now, see foldDerived.
+  var shownParts = { also: {} };
+  function nameCellOf(a, badges) {
+    var text = alsoSentence(shownParts, a.component_id);
+    if (!text && !badges) return a.name;
+    var cell = el("span");
+    cell.appendChild(document.createTextNode(a.name));
+    (badges || []).forEach(function (b) { cell.appendChild(b); });
+    if (text) cell.appendChild(el("span", { "class": "also" }, text));
+    return cell;
+  }
   function nameIdCells(a) {
-    return [{ c: a.name, k: a.name }, { c: el("code", null, a.component_id), k: a.component_id }];
+    return [{ c: nameCellOf(a), k: a.name },
+      { c: el("code", null, a.component_id), k: a.component_id }];
   }
   function expectedCell(a) {
     return { c: a.expected === null ? "Not available" : fmtRound(a.expected, a.metric_type),
@@ -2024,10 +2082,7 @@
        { label: "Weekday average", num: true }, { label: "Expected", num: true },
        { label: "Actual", num: true }, { label: "Since", numSort: true, cls: "since" }],
       list.map(function (a) {
-        var cell = el("span");
-        cell.appendChild(document.createTextNode(a.name));
-        cell.appendChild(zeroBadge());
-        if (a.anomaly) cell.appendChild(flagBadge(a.anomaly));
+        var cell = nameCellOf(a, [zeroBadge()].concat(a.anomaly ? [flagBadge(a.anomaly)] : []));
         return [{ c: cell, k: a.name }, { c: el("code", null, a.component_id), k: a.component_id },
           { c: fmtRound(a.usual, a.metric_type), k: a.usual }, expectedCell(a),
           { c: fmtNum(a.actual, a.metric_type), k: a.actual }, sinceCell(a)];
@@ -2077,6 +2132,7 @@
     var host = byId("alerts");
     clear(host);
     var parts = splitAlerts();
+    shownParts = parts;
     var pct = thresholdText(state.t);
     var events = dataViewEvents(parts);
     var of = eventOf(events);
@@ -2298,7 +2354,10 @@
       "CJA Health alerts for " + (run.data_view_name || run.data_view_id) + ", " + alertDayText()));
     box.appendChild(el("p", { style: MAIL.p }, "Data view " + run.data_view_id + ". Segment: " +
       (run.segment_id || "none (all events)") + "."));
-    function name(a) { return a.name + " (" + a.component_id + ")"; }
+    function name(a) {
+      var also = alsoSentence(parts, a.component_id);
+      return a.name + " (" + a.component_id + ")" + (also ? ". " + also : "");
+    }
     var events = dataViewEvents(parts);
     var of = eventOf(events);
     // The alerts of an event are listed with it, so the sections leave them out.
@@ -2446,6 +2505,14 @@
     var dayText = yesterday ? fmtDay(yesterday, false) : "";
     // How many of the alerts in a tile started on its day, from the lists of the Alerts tab.
     var parts = splitAlerts(yesterday);
+    // A derived field's alert that is listed under its source counts once, with the source.
+    parts.folded.forEach(function (f) {
+      var a = f.alert;
+      if (f.part === "unusual") { if (a.anomaly === "high") high--; else low--; }
+      else if (f.part === "drops") drops--;
+      else if (f.part === "spikes") spikes--;
+      else zero--;
+    });
     var flagged = { high: [], low: [] };
     parts.unusual.forEach(function (a) { flagged[a.anomaly].push(a); });
 

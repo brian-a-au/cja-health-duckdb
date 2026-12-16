@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import fnmatch
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from chd.api.reports import Column
@@ -59,6 +59,9 @@ class Component:
     source_field: str | None = None
     hidden: bool = False
     alerts: bool = True
+    # The components of the run that a derived field is built from, by ID, sorted. Empty for
+    # every other component.
+    built_from: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -233,8 +236,45 @@ def build_catalog(
                 hidden=r.get("hidden") is True,
                 alerts=_alerts(source, is_time_dimension(r, kind), alerts_for),
             )
+    sources = built_from(
+        list(out.values()), {r["id"]: r for _kind, rows in kinds for r in _with_id(rows)}
+    )
+    out = {cid: replace(c, built_from=sources.get(cid, ())) for cid, c in out.items()}
     order = {g.key: i for i, g in enumerate(catalog_groups(list(out.values()), datasets))}
     return sorted(out.values(), key=lambda c: (order[c.group], c.name.lower(), c.id))
+
+
+def _raw_fields(definition: object) -> set[str]:
+    """The fields that the steps of a derived field's definition read, e.g., a schema path.
+
+    Each step that reads a field of a dataset has the function raw-field and the field in id.
+    A live check on 2026-12-16 showed this for every derived field of one data view.
+    """
+    steps = definition if isinstance(definition, list) else []
+    return {
+        s["id"]
+        for s in steps
+        if isinstance(s, dict) and s.get("func") == "raw-field" and _text(s.get("id"))
+    }
+
+
+def built_from(components: list[Component], rows: dict[str, dict]) -> dict[str, tuple[str, ...]]:
+    """The components that each derived field is built from, by the ID of the derived field.
+
+    A derived field is built from a component when one of its steps reads the component's
+    schema path or source field. Only components that are not derived count. A derived field
+    whose fields match no component of the run is left out.
+    """
+    plain = [c for c in components if c.source != "derived"]
+    out: dict[str, tuple[str, ...]] = {}
+    for c in components:
+        if c.source != "derived":
+            continue
+        fields = _raw_fields(rows.get(c.id, {}).get("fieldDefinition"))
+        found = sorted(p.id for p in plain if fields & {p.schema_path, p.source_field} - {None})
+        if found:
+            out[c.id] = tuple(found)
+    return out
 
 
 # The order of the datasets by their kind.

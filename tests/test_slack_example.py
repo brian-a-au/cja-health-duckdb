@@ -772,3 +772,10 @@ def test_the_script_prints_a_data_view_id_from_chd_inert(slack, monkeypatch, cap
     out = capsys.readouterr().out
     assert "No alerts for rs?[2J?one." in out
     assert chr(0x1B) not in out and chr(0x202E) not in out
+
+
+def test_a_derived_field_is_named_in_the_cell_of_its_source(slack):
+    also = [{"component_id": "metrics/d", "name": "D", "alert": "dropped to zero"}]
+    payload = slack.message(_run([_alert(1, also=also)]), "Rules.")
+    rows = [[c["text"] for c in row] for row in _tables(payload)[0]["rows"]]
+    assert rows[1][1].endswith(". Also listed here, built from it: dropped to zero: D (metrics/d).")

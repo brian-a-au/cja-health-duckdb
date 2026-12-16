@@ -296,12 +296,24 @@ def _since(a: dict) -> str:
     return f"since {a['since']}, {days}"
 
 
+def _also(a: dict) -> str:
+    """The derived fields whose alerts chd lists under this alert, e.g., "Also listed here, built
+    from it: dropped to zero: Page type (variables/page_type).", or nothing. It is empty with
+    chd versions that do not give them."""
+    found = a.get("also") or []
+    if not found:
+        return ""
+    listed = "; ".join(f"{d['alert']}: {d['name']} ({d['component_id']})" for d in found)
+    return f"Also listed here, built from it: {listed}."
+
+
 def _cells(a: dict) -> list[str]:
     """One alert as the cells of a table row, in the order of HEADERS."""
     pct = None if a["pct_vs_usual"] is None else _round(a["pct_vs_usual"] * 100, 1)
+    also = _also(a)
     return [
         a["alert"],
-        a["name"],
+        f"{a['name']}. {also}" if also else a["name"],
         a["component_id"],
         _number(_round(a["usual"])),
         _number(a["value"]),

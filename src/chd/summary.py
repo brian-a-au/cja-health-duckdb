@@ -973,6 +973,17 @@ def build_view(
             p,
         ),
         "component_drops": component_drops(store, run_id),
+        # The components that each derived field is built from, sorted by ID. The page lists a
+        # derived field's alert under the first of them that alerts on the same day.
+        "built_from": {
+            r["component_id"]: r["built_from"]
+            for r in _rows(
+                store,
+                "SELECT component_id, built_from FROM components WHERE run_id = $run_id "
+                "AND alerts AND len(built_from) > 0 ORDER BY component_id",
+                p,
+            )
+        },
         # The events of each dataset on each day the reader can pick, by day.
         "datasets": datasets,
         # The groups of the run in report order, and the title of each.

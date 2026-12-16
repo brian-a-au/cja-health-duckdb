@@ -247,6 +247,8 @@ A run checks every metric and every dimension of the data view, also the ones th
 
 The report puts the components in groups by dataset first and by kind second, e.g., "Metrics from Web events (event dataset)". The standard components come first. A component of more than one dataset goes into a group of its own.
 
+A derived field's alert is listed under a component that the field is built from, when that component alerts on the same day. So one break counts once, e.g., a page name field that drops and a derived field that cleans it up. The run finds the components that a derived field is built from in the steps of its definition that read a field of a dataset. When several of them alert, the first by ID gets the alert. The tiles, the events, `chd alerts` and the alert email and Slack scripts count the derived field's alert only with that component.
+
 The components of lookup and profile datasets raise no alert by default. Their counts follow the events that join to them, so a drop in them usually repeats a drop in the event data. The standard time dimensions raise no alert by default either, because they count every event. Their values still show in the report. `--alerts-for` turns their alerts on.
 
 The names and the types of the datasets come from the connection of the data view. When the credential cannot read the connection, the groups name each dataset by its ID, and the run records a note. The components are still checked.
@@ -432,12 +434,13 @@ Each run has these fields:
   - `since` and `at_least`: the start that most alerts of the event share, as in an alert. `since_alerts` counts the alerts with that start.
   - `new`: the number of alerts of the event that are new.
   - `text`: the line that the text output prints after "Data-view-wide event:".
-- `alerts`: one object for each alert. The new alerts come first, and the others follow in the order of the `alerts()` macro. It has the columns of the macro: `alert`, `anomaly`, `component_id`, `name`, `group`, `metric_type`, `value`, `usual`, `expected`, `pct_vs_usual`, `since`, `days`, `at_least`, `is_new` and `event`. The run gives the `run_id` and the `day` of the macro.
+- `alerts`: one object for each alert. The new alerts come first, and the others follow in the order of the `alerts()` macro. It has the columns of the macro: `alert`, `anomaly`, `component_id`, `name`, `group`, `metric_type`, `value`, `usual`, `expected`, `pct_vs_usual`, `since`, `days`, `at_least`, `is_new`, `event` and `also`. The run gives the `run_id` and the `day` of the macro.
   - `since`: the day the alert started, as YYYY-MM-DD.
   - `days`: the number of days from `since` to the day of the alerts, both counted.
   - `at_least`: `true` when the day before `since` cannot be judged, so the alert may have started earlier.
   - `is_new`: `true` when the alert started on the day of the alerts. Then `days` is 1 and `at_least` is `false`.
   - `event`: the `event` of the data-view-wide event that the alert belongs to, e.g., `spike`, or `null` for an alert outside an event.
+  - `also`: the derived fields whose alerts are listed under this alert, each with its `component_id`, `name` and `alert`. It is an empty list for most alerts. See [What a run checks](#what-a-run-checks).
 
   Every alert stays in the list, also an alert of an event. The [DuckDB guide](duckdb.md#alertsrun-threshold--030-spike_threshold--050-min_usual--10-for_day--null-method--adobe-sensitivity--normal) explains each column. A run without alerts has an empty list.
 
@@ -516,12 +519,12 @@ Later versions may add fields to the object, to a run and to an alert. A program
 }
 ```
 
-`csv` gives one header row and one row for each alert. Each row starts with the fields of its run, as in the JSON, without `warning`, and goes on with the fields of the alert. `at_least` and `is_new` are `true` or `false`, as in the JSON. The last column, `event`, is empty for an alert outside a data-view-wide event. The CSV has no row for an event. A run without alerts has no row. A value with a comma, a quote or a line break is put in quotes, as CSV does it. Names and IDs come from Adobe, and a spreadsheet such as Excel reads a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return as a formula and runs it. So the CSV puts a single quote `'` in front of such a text value, e.g., `'=HYPERLINK("x")`, and the spreadsheet shows it as text. Numbers keep their form, also negative ones. When the CSV goes to a terminal and not to a file or a pipe, each character of a text value that could move the cursor or change the colors there is shown as `?`, as in the text format. For the same data view, shortened:
+`csv` gives one header row and one row for each alert. Each row starts with the fields of its run, as in the JSON, without `warning`, and goes on with the fields of the alert. `at_least` and `is_new` are `true` or `false`, as in the JSON. The column `event` is empty for an alert outside a data-view-wide event. The last column, `also`, names the derived fields listed under the alert, e.g., `dropped to zero: Page type (variables/page_type)`, with a semicolon between two of them. It is empty for most alerts. The CSV has no row for an event. A run without alerts has no row. A value with a comma, a quote or a line break is put in quotes, as CSV does it. Names and IDs come from Adobe, and a spreadsheet such as Excel reads a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return as a formula and runs it. So the CSV puts a single quote `'` in front of such a text value, e.g., `'=HYPERLINK("x")`, and the spreadsheet shows it as text. Numbers keep their form, also negative ones. When the CSV goes to a terminal and not to a file or a pipe, each character of a text value that could move the cursor or change the colors there is shown as `?`, as in the text format. For the same data view, shortened:
 
 ```
-run_id,data_view_id,data_view_name,segment_id,status,day,method,method_name,sensitivity,threshold,spike_threshold,current_day,stale,failed_after,alert,anomaly,component_id,name,group,metric_type,value,usual,expected,pct_vs_usual,since,days,at_least,is_new,event
-2,dv_webstore,Web Store,,ok,2026-11-11,adobe,Adobe,normal,0.3,0.5,2026-11-12,false,0,unusual,high,metrics/exitlinkinstances,Exit Link Instances,dimensions,int,8.0,2.4166666666666665,2.505854996828865,2.310344828,2026-11-11,1,false,true,
-2,dv_webstore,Web Store,,ok,2026-11-11,adobe,Adobe,normal,0.3,0.5,2026-11-12,false,0,unusual,high,metrics/cartadditions,Cart Additions,metrics,int,230.0,140.08333333333334,77.06421405092522,0.641879833,2026-11-09,3,false,false,
+run_id,data_view_id,data_view_name,segment_id,status,day,method,method_name,sensitivity,threshold,spike_threshold,current_day,stale,failed_after,alert,anomaly,component_id,name,group,metric_type,value,usual,expected,pct_vs_usual,since,days,at_least,is_new,event,also
+2,dv_webstore,Web Store,,ok,2026-11-11,adobe,Adobe,normal,0.3,0.5,2026-11-12,false,0,unusual,high,metrics/exitlinkinstances,Exit Link Instances,dimensions,int,8.0,2.4166666666666665,2.505854996828865,2.310344828,2026-11-11,1,false,true,,
+2,dv_webstore,Web Store,,ok,2026-11-11,adobe,Adobe,normal,0.3,0.5,2026-11-12,false,0,unusual,high,metrics/cartadditions,Cart Additions,metrics,int,230.0,140.08333333333334,77.06421405092522,0.641879833,2026-11-09,3,false,false,,
 ```
 
 ### Exit codes of alerts

@@ -55,7 +55,8 @@ RUN_FIELDS = (
 )
 # The columns of the alerts() macro without run_id and day, which are those of the run. since,
 # days, at_least and is_new say since when the alert has held. chd 0.1.12 added them. event
-# names the data-view-wide event of the alert, or is None. chd 0.1.13 added it.
+# names the data-view-wide event of the alert, or is None. chd 0.1.13 added it. also lists the
+# derived fields built from the component whose alerts are listed under this one.
 ALERT_FIELDS = (
     "alert",
     "anomaly",
@@ -72,6 +73,7 @@ ALERT_FIELDS = (
     "at_least",
     "is_new",
     "event",
+    "also",
 )
 # The columns of the data_view_events() macro without run_id and day, which are those of the run.
 # The JSON adds text, the sentence that the text output prints.
@@ -334,6 +336,9 @@ def csv_value(value: Any) -> Any:
     """
     if isinstance(value, bool):
         return "true" if value else "false"
+    if isinstance(value, list):
+        # The derived fields of also, e.g., "large drop: Page type (variables/page_type)".
+        value = "; ".join(f"{a['alert']}: {a['name']} ({a['component_id']})" for a in value)
     value = json_value(value)
     if isinstance(value, str) and value.startswith(_FORMULA_STARTS):
         return "'" + value
@@ -439,7 +444,13 @@ def _alert_text(a: dict[str, Any]) -> str:
     if pct is not None and math.isfinite(pct):
         parts.append(f"change {pct * 100:+.1f}%")
     parts.append(since_text(a))
-    return ", ".join(parts)
+    lines = [", ".join(parts)]
+    for d in a.get("also") or []:
+        lines.append(
+            f"  Also {d['alert']}: {inert(d['name'])} ({inert(d['component_id'])}), "
+            "a derived field built from it"
+        )
+    return "\n".join(lines)
 
 
 def write_text(

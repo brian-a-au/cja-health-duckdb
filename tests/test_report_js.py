@@ -121,9 +121,22 @@ CASES = {
     "event19": ("Lookup field with a drop of 50 percent", lambda c: _series(c, 100.0, 50.0)),
     "event20": ("Lookup field above the range", lambda c: _flagged(c, 100.0, 140.0, 100, 120, 80)),
     "event21": ("Lookup field that never collected data", lambda c: _series(c, 0.0, 0.0)),
+    # Derived fields. Each is listed under a component it is built from that alerts on the same
+    # day, see BUILT_FROM.
+    "event22": ("Derived field with a drop of 80 percent", lambda c: _series(c, 100.0, 20.0)),
+    "event23": ("Derived field with a spike of 70 percent", lambda c: _series(c, 100.0, 170.0)),
+    "event24": ("Derived field of a lookup field", lambda c: _series(c, 100.0, 50.0)),
 }
 # The cases whose component cannot raise alerts.
 QUIET = {"event18", "event19", "event20", "event21"}
+# The components that each derived field is built from. event22 drops more than its source,
+# event5, so a slider between the two lists it on its own. Both sources of event23 alert, and
+# the first by ID wins. The source of event24 cannot raise alerts.
+BUILT_FROM = {
+    "event22": ("event5",),
+    "event23": ("event14", "event6"),
+    "event24": ("event19",),
+}
 
 
 @pytest.fixture(scope="module")
@@ -137,7 +150,16 @@ def edges(tmp_path_factory):
         cid = f"metrics/{key}"
         comps.append(
             Component(
-                cid, name, "metric", "metrics", i, Column(cid, cid), True, alerts=key not in QUIET
+                cid,
+                name,
+                "metric",
+                "metrics",
+                i,
+                Column(cid, cid),
+                True,
+                alerts=key not in QUIET,
+                source="derived" if key in BUILT_FROM else "event",
+                built_from=tuple(f"metrics/{s}" for s in BUILT_FROM.get(key, ())),
             )
         )
         values += make(cid)
@@ -469,11 +491,14 @@ def test_tiles_match_the_alerts_macro(pages_by_method, edges, pct, method, sensi
 
 def test_the_slider_changes_the_lists_and_tiles(alert_pages):
     drops = {p: alert_pages[str(p)]["drops"] for p in (30, *SLIDER)}
-    assert drops[10] == [f"metrics/event{i}" for i in (1, 2, 4, 5)]
-    assert drops[15] == [f"metrics/event{i}" for i in (1, 2, 5)]
-    assert drops[30] == ["metrics/event5"] and drops[60] == []
+    # event22 drops with event5, its source, so it is listed under it. At 60 percent, event5 is
+    # no drop, so event22 is listed on its own. The source of event24 cannot raise alerts.
+    assert drops[10] == sorted(f"metrics/event{i}" for i in (1, 2, 4, 5, 24))
+    assert drops[15] == sorted(f"metrics/event{i}" for i in (1, 2, 5, 24))
+    assert drops[30] == ["metrics/event24", "metrics/event5"]
+    assert drops[60] == ["metrics/event22"]
     tiles = {p: alert_pages[str(p)]["tiles"]["Large drops"]["value"] for p in drops}
-    assert tiles == {30: "1", 10: "4", 15: "3", 20: "2", 60: "0"}
+    assert tiles == {30: "2", 10: "5", 15: "4", 20: "3", 60: "1"}
     # The spike slider starts at +50%, and moves to +10%, +20%, +20% and +60%. A spike of exactly
     # the setting is not flagged, and a weekday average under 10 never is. event17 is 25 percent
     # above its weekday average.
@@ -2716,8 +2741,8 @@ def test_a_local_method_names_itself_and_never_adobe(chrome, edges, tmp_path, me
     )
     assert got["tiles"]["Above expected range"][1] == f"Flagged by the {label} method"
     assert got["tiles"]["Below expected range"][1] == f"Flagged by the {label} method"
-    # The 50 percent drop of event5 is also below the local range.
-    assert f"and the {label} method also flagged it." in got["dropNote"]
+    # The drops of event5, event22 and event24 are also below the local range.
+    assert f"and the {label} method also flagged all of them." in got["dropNote"]
     assert f"Unusual values, flagged by the {label} method (" in got["copied"]
 
 
@@ -3700,3 +3725,40 @@ def test_the_events_of_each_dataset_show_above_the_tables(chrome, tmp_path):
     assert "-100" in row[4]
     assert got["week"] is None
     assert got["weekHint"] == "Choose the daily view to see the events of each dataset."
+
+
+ALSO_PROBE = """
+function rows(id) {
+  var t = document.querySelector('table[aria-labelledby="' + id + '"]');
+  return [].map.call(t.tBodies[0].rows, function (r) {
+    var also = r.querySelector(".also");
+    return [r.querySelector("code").textContent, also ? also.textContent : null];
+  });
+}
+return { drops: rows("drops-title"), spikes: rows("spikes-title"),
+  text: document.getElementById("alert-text").value };
+"""
+
+
+def test_a_derived_alert_is_listed_under_its_source(chrome, edges, tmp_path):
+    got = run_probe(chrome, render_html(build_view(*edges)), ALSO_PROBE, tmp_path)
+    also22 = (
+        "Also listed here, a derived field built from it: Derived field with a drop of 80 "
+        "percent (metrics/event22): 80% below the weekday average."
+    )
+    # event22 drops with event5, its source. The source of event24 cannot raise alerts.
+    assert sorted(got["drops"], key=str) == [["metrics/event24", None], ["metrics/event5", also22]]
+    # Both sources of event23 alert. event14 comes first by ID.
+    assert got["spikes"] == [
+        [
+            "metrics/event14",
+            (
+                "Also listed here, a derived field built from it: Derived field with a spike of "
+                "70 percent (metrics/event23): 70% above the weekday average."
+            ),
+        ]
+    ]
+    lines = got["text"].split("\n")
+    at = next(i for i, line in enumerate(lines) if "(metrics/event5): " in line)
+    assert lines[at + 1] == "  " + also22
+    assert "(metrics/event22): 80%" not in "\n".join(lines[:at] + lines[at + 2 :])
