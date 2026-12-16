@@ -51,7 +51,7 @@ The tests must pass on Python 3.12, 3.13 and 3.14 on Linux, and on Python 3.14 o
 | `tests/standard_cases/`, `tests/test_standard_cases.py`, `known-differences.json` | The shared cases of the Adobe credentials standard, version 1, and the test that runs them. `known-differences.json` lists the cases that the tool does not meet yet. Never edit the copied cases. `docs/development.md` says how to copy them again |
 | `tests/test_lookup_pinned.py` | Which credential each combination of sources gives. A change to any of these results needs a minor release |
 | `tests/chrome.py`, `tests/test_report_js.py` | Run `report.js` in headless Chrome and read the results back |
-| `scripts/make_showcase.py` | Builds a slideshow of the report from synthetic data. The README does not show it yet |
+| `scripts/make_showcase.py` | Builds the README slideshow, `docs/showcase.gif` and `docs/showcase.png`, from synthetic data |
 | `scripts/make_demo.py` | Builds the example report for GitHub Pages: one whole page from the synthetic data of `make_showcase.py`. `.github/workflows/pages.yml` runs it with the latest release. Its tests are in `tests/test_demo.py` |
 | `scripts/check_wheel.py` | The release workflow runs it with the built wheel. It checks that the wheel has its SQL, template and page files |
 | `scripts/check_version_sync.py` | The release and lint workflows run it. It checks that `known-differences.json` and `uv.lock` hold the version in `pyproject.toml`. It uses only the standard library. Its tests are in `tests/test_check_version_sync.py` |

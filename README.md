@@ -14,6 +14,8 @@ cja-health-duckdb checks the health of a Customer Journey Analytics data view. F
 
 It reads the [Customer Journey Analytics API](https://developer.adobe.com/cja-apis/docs/) and only reads. The command is `chd`. It is the sibling of [aa-health-duckdb](https://github.com/brian-a-au/aa-health-duckdb), which does the same for an Adobe Analytics report suite.
 
+[![Slideshow of the report: summary tiles, a calendar of alerts by day, trend charts with expected ranges, the events of each dataset, component tables, alerts, and light and dark mode](https://raw.githubusercontent.com/brian-a-au/cja-health-duckdb/main/docs/showcase.gif)](https://github.com/brian-a-au/cja-health-duckdb/blob/main/docs/showcase.png)
+
 ## What it does
 
 - **One report you can open anywhere.** Each run writes one HTML file that works in any browser, offline. It has three tabs: Components Summary, Individual Component Summary and Alerts Summary. [The report](https://github.com/brian-a-au/cja-health-duckdb/blob/main/docs/report.md) walks through it.

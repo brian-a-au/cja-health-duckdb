@@ -148,13 +148,13 @@ This recovery has not yet been used in a real release of this repository.
 
 ## Remake the slideshow
 
-`scripts/make_showcase.py` makes a slideshow of the real report, filled with synthetic data. The README does not show it yet. It uses no Adobe API, credential or customer data. You need Google Chrome and FFmpeg. Run:
+`scripts/make_showcase.py` makes the README slideshow from the real report, filled with synthetic data. It uses no Adobe API, credential or customer data. You need Google Chrome and FFmpeg. Run:
 
 ```
 uv run python scripts/make_showcase.py --out docs
 ```
 
-This writes `docs/showcase.gif` and `docs/showcase.png`. The repository does not hold them yet.
+This writes `docs/showcase.gif` and `docs/showcase.png`.
 
 `tests/test_showcase.py` opens each scene of the slideshow in Chrome, without FFmpeg. It fails when a scene keeps a part of the report that is gone, or when a scene's setup script fails. Run the script again after you change what a scene shows.
 

@@ -126,6 +126,7 @@ YESTERDAY_FACTOR = {
     metric_id("Orders"): 0.42,  # drop
     dimension_id("Campaign Code"): 0.35,  # drop
     dimension_id("Search Term"): 1.8,  # spike
+    "dataset/ds_app": 0.55,  # the app dataset got fewer events
 }
 # Components that stopped this many days before the run date, so the alerts show since when
 # they have held.
@@ -325,6 +326,15 @@ SCENES = [
             "s.dispatchEvent(new Event('change'));"
         ),
         ["#panel-components .charts"],
+        "light",
+    ),
+    (
+        "Datasets",
+        "Start with<br>the source.",
+        "See the events of each dataset first. When one dataset drops, its components drop with it.",
+        "Events by dataset<br>From the Dataset ID dimension",
+        "",
+        ["#datasets-host"],
         "light",
     ),
     (
