@@ -206,3 +206,22 @@ def test_a_derived_field_is_built_from_the_fields_its_steps_read():
     assert got["variables/derived_2"] == ()
     assert got["variables/derived_3"] == ()
     assert got["variables/page"] == ()
+
+
+def test_the_calendar_leaves_out_a_derived_alert_listed_under_its_source(tmp_path):
+    # Both derived fields drop to 0 yesterday. Only the first is built from a component that
+    # does too, so only it is left out, as in the alert lists.
+    store, rid = _store(
+        tmp_path / "c.duckdb",
+        [
+            ("metrics/a", "zero", (), True),
+            ("metrics/b", "zero", ("metrics/a",), True),
+            ("metrics/c", "zero", ("metrics/q",), True),
+            ("metrics/q", "quiet", (), True),
+        ],
+    )
+    calendar = {c["day"]: c for c in build_view(store, rid)["calendar"]}
+    assert calendar[YESTERDAY.isoformat()]["zero"] == ["metrics/a", "metrics/c"]
+    assert calendar[YESTERDAY.isoformat()]["alerts"] == 2
+    # The day before has no alert, and it is still in the calendar.
+    assert calendar[(YESTERDAY - timedelta(days=1)).isoformat()]["alerts"] == 0
