@@ -903,6 +903,44 @@ def component_drops(store: Store, run_id: int) -> list[dict[str, Any]]:
     return drops
 
 
+# A component whose ID is new in this run, matched to one of the run before whose ID is gone.
+# Both have the same kind and schema path, and no other new or gone component has them. A
+# component that --include or --exclude left out of either run is neither new nor gone.
+_RENAMED_SQL = """
+WITH now AS (FROM components WHERE run_id = $run_id),
+before AS (FROM components WHERE run_id = $previous),
+new AS (
+    FROM now
+    WHERE schema_path IS NOT NULL
+        AND component_id NOT IN (SELECT component_id FROM before)
+        AND component_id NOT IN (SELECT component_id FROM left_out WHERE run_id = $previous)
+),
+gone AS (
+    FROM before
+    WHERE schema_path IS NOT NULL
+        AND component_id NOT IN (SELECT component_id FROM now)
+        AND component_id NOT IN (SELECT component_id FROM left_out WHERE run_id = $run_id)
+)
+SELECT n.component_id, n.name, n.kind, g.component_id AS old_id, g.name AS old_name
+FROM new n JOIN gone g ON g.kind = n.kind AND g.schema_path = n.schema_path
+QUALIFY count(*) OVER (PARTITION BY n.kind, n.schema_path) = 1
+ORDER BY n.kind = 'dimension', lower(n.name), n.component_id
+"""
+
+
+def renamed_components(store: Store, run_id: int) -> list[dict[str, Any]]:
+    """The components whose ID changed since the run before, each with its old ID and name.
+
+    A component whose ID an admin changed is new to this run, and its old ID is gone. A run
+    reads all 92 days of each component by its ID, so its history does not restart.
+    """
+    prev = store.previous_run(run_id)
+    if prev is None:
+        return []
+    rows = _rows(store, _RENAMED_SQL, {"run_id": run_id, "previous": prev})
+    return [{**r, "previous_run": prev} for r in rows]
+
+
 def build_view(
     store: Store,
     run_id: int,
@@ -973,6 +1011,7 @@ def build_view(
             p,
         ),
         "component_drops": component_drops(store, run_id),
+        "renamed": renamed_components(store, run_id),
         # The components that each derived field is built from, sorted by ID. The page lists a
         # derived field's alert under the first of them that alerts on the same day.
         "built_from": {

@@ -2637,3 +2637,24 @@ def test_run_passes_lag_days(tmp_path, cfg):
     main([*argv, "--lag-days", "1", "--out", str(tmp_path / "o")], client_factory=lambda c: fake)
     run = Store.open(tmp_path / "t.duckdb").get_run(1)
     assert str(run["today"]) == "2026-11-06" and run["lag_days"] == 1
+
+
+def test_run_names_the_components_whose_id_changed(tmp_path, cfg, capsys):
+    db_args = ["--config", str(cfg), "--db", str(tmp_path / "t.duckdb")]
+    # An admin changed the ID of Metric 1. Its schema path stays.
+    for mid in ("metrics/metric1", "metrics/renamed"):
+        metrics = [
+            {"id": mid, "name": "Metric 1", "schemaPath": "web.metric.one", "dataSetIds": ["d"]},
+            {"id": "metrics/occurrences", "name": "Occurrences", "type": "int"},
+        ]
+        fake = fake_for("dv_1", metrics, custom_dims())
+        main(
+            _run_args(*db_args, "--out", str(tmp_path / "o")),
+            client_factory=lambda c, fake=fake: fake,
+        )
+    out = capsys.readouterr().out
+    assert out.count("Notice: 1 component has a new ID since run 1. The report lists it.") == 1
+    [html] = sorted((tmp_path / "o").glob("*run2.html"))
+    page = html.read_text(encoding="utf-8")
+    assert "1 component has a new ID since run 1." in page
+    assert "<code>metrics/metric1</code> is now <code>metrics/renamed</code>" in page

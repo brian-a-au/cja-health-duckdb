@@ -20,6 +20,7 @@ The first release. `chd` checks the health of a Customer Journey Analytics data 
 - Each component is tagged by where its data comes from: a standard component, an event, summary, lookup or profile dataset, or a derived field. The report groups the components by dataset first and by kind second.
 - The components of lookup and profile datasets and the standard time dimensions raise no alert by default. `--alerts-for` turns their alerts on.
 - A derived field's alert is listed under a component that the field is built from, when that component alerts on the same day, so that one break counts once. The `alerts` macro, `chd alerts` and the example scripts name it in the field `also`. The `components` table has the column `built_from`.
+- The report and `chd run` name the components whose ID changed since the run before. A new ID is matched to a gone one by kind and schema path.
 - `chd run` has `--include` and `--exclude` to choose components by ID, name or schema path, and `--dry-run` to print what a run would check and how many requests it would make. The report lists the components that these options left out.
 - The report shows the daily events of each dataset above the component tables, from the standard Dataset ID dimension.
 - `chd run --lag-days` moves the run date back for data that lands late, e.g., a summary dataset that lands after midnight. The report says so under the run date.
