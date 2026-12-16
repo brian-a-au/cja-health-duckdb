@@ -173,6 +173,24 @@ def _alerts(source: str, time: bool, alerts_for: Iterable[str]) -> bool:
     return source in ALERTS_BY_DEFAULT or source in on
 
 
+def left_out_of(
+    metrics: list[dict], dimensions: list[dict], selection: Selection | None
+) -> list[tuple[str, str, str]]:
+    """The ID, name and kind of each component that the selection leaves out, by kind and name.
+
+    The report lists them, so a reader sees what a run did not check.
+    """
+    out: dict[str, tuple[str, str, str]] = {}
+    if selection is None or not (selection.include or selection.exclude):
+        return []
+    for kind, rows in (("metric", metrics), ("dimension", dimensions)):
+        for r in _with_id(rows):
+            cid = r["id"]
+            if cid not in out and not selected(r, selection):
+                out[cid] = (cid, _name(r, cid), kind)
+    return sorted(out.values(), key=lambda t: (t[2] != "metric", t[1].lower(), t[0]))
+
+
 def build_catalog(
     metrics: list[dict],
     dimensions: list[dict],

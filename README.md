@@ -14,6 +14,8 @@ cja-health-duckdb checks the health of a Customer Journey Analytics data view. F
 
 It reads the [Customer Journey Analytics API](https://developer.adobe.com/cja-apis/docs/) and only reads. The command is `chd`. It is the sibling of [aa-health-duckdb](https://github.com/brian-a-au/aa-health-duckdb), which does the same for an Adobe Analytics report suite.
 
+[![Slideshow of the report: summary tiles, a calendar of alerts by day, trend charts with expected ranges, the events of each dataset, component tables, alerts, and light and dark mode](https://raw.githubusercontent.com/brian-a-au/cja-health-duckdb/main/docs/showcase.gif)](https://github.com/brian-a-au/cja-health-duckdb/blob/main/docs/showcase.png)
+
 ## What it does
 
 - **One report you can open anywhere.** Each run writes one HTML file that works in any browser, offline. It has three tabs: Components Summary, Individual Component Summary and Alerts Summary. [The report](https://github.com/brian-a-au/cja-health-duckdb/blob/main/docs/report.md) walks through it.
@@ -103,6 +105,7 @@ sdr-grader and sdr-visualizer read the JSON files that cja_auto_sdr writes. They
 ## Known limits
 
 - Each run and each report covers one data view. `chd run` can check several data views in one command, but it checks them one after another and writes one report for each.
+- On some data views, Adobe refuses the filter that counts a dimension. A run then checks the metrics and the events of each dataset, but no dimension. `chd check --data-view` shows whether the filter is allowed. See [Troubleshooting](https://github.com/brian-a-au/cja-health-duckdb/blob/main/docs/troubleshooting.md).
 - It is in English only.
 - The `chd` command does not send email. The [DuckDB guide](https://github.com/brian-a-au/cja-health-duckdb/blob/main/docs/duckdb.md#email-recipes) shows how to send alerts with a short script.
 - The tool starts no more than 12 requests in any 6 seconds. Two `chd` commands that run at the same time with the same credential each keep their own count, so together they can send more. After a rate limit or a temporary error, the tool waits and tries again. See [Troubleshooting](https://github.com/brian-a-au/cja-health-duckdb/blob/main/docs/troubleshooting.md#problems-in-the-status-section).

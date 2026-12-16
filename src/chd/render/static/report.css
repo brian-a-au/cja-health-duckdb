@@ -310,6 +310,8 @@ tfoot td { font-weight: 600; background: var(--surface-2); }
 .empty { color: var(--muted); font-size: 0.9rem; margin: 4px 0 12px; }
 .copy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 8px 0 12px; }
 .copy-fallback { margin-top: 12px; }
+.left-out { margin: 8px 0; font-size: 0.9rem; }
+.left-out summary { cursor: pointer; }
 .page-foot { margin-top: 32px; font-size: 0.8rem; }
 
 @media (max-width: 520px) {

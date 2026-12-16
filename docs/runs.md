@@ -52,6 +52,7 @@ Every row carries its run number, `run_id`. The tables are:
 |---|---|
 | `runs` | Data view ID and name, filter, run date, whether `--date` set the run date, time zone, the version of `chd`, status, start and end times, and the days of `--lag-days` |
 | `datasets` | The ID, name and type of each dataset of the data view's connection |
+| `left_out` | The ID, name and kind of each component that `--include` or `--exclude` left out of the run |
 | `components` | The dimensions and metrics that were checked, with their names, groups and Adobe's metric types |
 | `daily_values` | One row per component per day: the value, Adobe's expected value and range, and whether Adobe flagged it |
 | `pairs` | The Individual Component Summary pairs: one dimension by one metric each. Pair 1 comes from `chd run`, and `chd individual` adds more |

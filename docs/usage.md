@@ -220,7 +220,7 @@ chd run --data-view my_data_view --exclude "variables/_acme.debug*" --alerts-for
 | `--batch-size` | How many columns go into one trend request, from 1 to 100. The default is 20. |
 | `--workers` | How many requests run at the same time, from 1 to 16. The default is 8. The tool starts no more than 12 requests in any 6 seconds. |
 | `--include` | Checks only the components that match this pattern. The pattern is matched, in any case, against the ID, the name and the schema path of each component. `*` stands for any text, e.g., `"variables/web.*"` or `"*search*"`. Give it more than once for several patterns. Without it, every component is checked. |
-| `--exclude` | Never checks the components that match this pattern. It is matched in the same way as `--include`, and it wins over `--include`. Give it more than once for several patterns. |
+| `--exclude` | Never checks the components that match this pattern. It is matched in the same way as `--include`, and it wins over `--include`. Give it more than once for several patterns. The report lists the components that `--include` and `--exclude` left out. |
 | `--alerts-for` | Lets one more kind of component raise alerts: `lookup`, `profile` or `time`. Without it, the components of lookup and profile datasets and the standard time dimensions, e.g., Day or Hour, show their values but raise no alert. See [What a run checks](#what-a-run-checks). Give it more than once for several kinds. |
 | `--dry-run` | Reads the components of each data view and prints each one in its group, with its source and whether it can raise alerts. Then it prints how many requests a run would make. It reads no report and writes no file. |
 

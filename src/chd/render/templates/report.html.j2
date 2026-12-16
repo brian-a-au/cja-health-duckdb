@@ -122,6 +122,16 @@
   <div class="status-line"><h2 id="status-title">Status</h2><span class="badge badge-good"><span class="icon" aria-hidden="true">✓</span>No problems</span><span class="hide-narrow">No problems were found in this run.</span></div>
   {% endif %}
   {% endif %}
+  {% if left_out %}
+  <details class="left-out" id="left-out">
+    <summary>This run did not check {{ "1 component" if left_out | length == 1 else (left_out | length) ~ " components" }}, because <code>--include</code> or <code>--exclude</code> left {{ "it" if left_out | length == 1 else "them" }} out.</summary>
+    <ul class="issue-items">
+      {% for c in left_out %}
+      <li>{{ c.name }} <code>{{ c.component_id }}</code> ({{ c.kind }})</li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
 </section>
 
 <nav class="tabs" role="tablist" aria-label="Report sections">

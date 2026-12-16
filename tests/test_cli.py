@@ -2529,6 +2529,8 @@ def test_dry_run_prints_each_component_and_the_requests_and_writes_nothing(tmp_p
     batches = -(-n // 10)
     assert f"{n} components, {n} of them can raise alerts." in out
     assert f"{batches + 3} report requests: {batches} for the daily trends in batches of 10" in out
+    n_out = len(restricted_dimensions())
+    assert f"--include or --exclude leaves out {n_out} components. The report lists them." in out
     assert not any(c[0] == "POST" for c in fake.calls)
     assert not (tmp_path / "t.duckdb").exists()
 
@@ -2550,12 +2552,18 @@ def test_run_passes_the_selection_and_alerts_for(tmp_path, cfg):
     argv = args(tmp_path, cfg, "run", "--data-view", "dv_1", "--date", "2026-11-07")
     extra = ["--include", "metrics/*", "--alerts-for", "time", "--out", str(tmp_path / "o")]
     main([*argv, *extra], client_factory=lambda c: fake)
-    kinds = (
-        Store.open(tmp_path / "t.duckdb")
-        .con.execute("SELECT DISTINCT kind FROM components")
-        .fetchall()
-    )
+    store = Store.open(tmp_path / "t.duckdb")
+    kinds = store.con.execute("SELECT DISTINCT kind FROM components").fetchall()
     assert kinds == [("metric",)]
+    # The dimensions that --include left out are stored, and the report lists them.
+    left = store.con.execute(
+        "SELECT DISTINCT kind, count(*) FROM left_out GROUP BY kind"
+    ).fetchall()
+    n = len(restricted_dimensions())
+    assert left == [("dimension", n)]
+    [page] = (tmp_path / "o").glob("*.html")
+    html = page.read_text(encoding="utf-8")
+    assert f"This run did not check {n} components, because" in html
 
 
 def test_alerts_for_refuses_an_unknown_kind(tmp_path, cfg, capsys):

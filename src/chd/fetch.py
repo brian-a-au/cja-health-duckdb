@@ -10,7 +10,7 @@ import logging
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from importlib import metadata
 from typing import Any, Literal
@@ -39,6 +39,7 @@ from chd.catalog import (
     build_catalog,
     catalog_groups,
     datasets_of,
+    left_out_of,
 )
 from chd.config import ConfigError
 from chd.dates import RunWindow, today_in_zone
@@ -170,6 +171,8 @@ class RunCatalog:
     # Whether the data view has the standard dataset ID dimension, which counts the events of
     # each dataset.
     dataset_dimension: bool = False
+    # The ID, name and kind of each component that --include or --exclude left out.
+    left_out: list[tuple[str, str, str]] = field(default_factory=list)
 
 
 def read_catalog(client: Any, data_view_id: str, selection: Selection | None = None) -> RunCatalog:
@@ -206,6 +209,7 @@ def read_catalog(client: Any, data_view_id: str, selection: Selection | None = N
         read,
         requests_made,
         any(isinstance(r, dict) and r.get("id") == DATASET_DIMENSION for r in dimensions),
+        left_out_of(metrics, dimensions, selection),
     )
 
 
@@ -360,6 +364,7 @@ def run_fetch(
     try:
         store.add_groups(run_id, found.groups)
         store.add_datasets(run_id, sorted(found.datasets.values(), key=lambda d: d.id))
+        store.add_left_out(run_id, found.left_out)
         if not found.datasets_read:
             # The names are only for the page. The run checks every component, so this note
             # does not make the run partial.

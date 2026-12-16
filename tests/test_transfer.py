@@ -26,6 +26,7 @@ def _fill(store, data_view_id="dv_1", today=date(2026, 11, 7)):
     )
     store.add_groups(rid, [Group("Core", "Core metrics")])
     store.add_datasets(rid, [Dataset("ds_a", "Web", "event")])
+    store.add_left_out(rid, [("variables/debug", "Debug", "dimension")])
     store.add_daily_values(
         rid,
         [

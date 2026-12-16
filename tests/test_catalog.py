@@ -212,3 +212,19 @@ def test_datasets_of_reads_only_entries_with_an_id():
 def test_component_defaults_describe_a_standard_component():
     c = Component("metrics/a", "A", "metric", "standard/metrics", None, Column("a", "a"), None)
     assert (c.source, c.alerts, c.dataset_ids, c.hidden) == ("standard", True, (), False)
+
+
+def test_the_components_a_selection_leaves_out_are_listed_by_kind_and_name():
+    from chd.catalog import left_out_of
+
+    metrics = [{"id": "metrics/b", "name": "b"}, {"id": "metrics/a", "name": "A"}, None]
+    dimensions = [{"id": "variables/c", "name": "C"}, {"id": "variables/k", "name": "Keep"}]
+    selection = Selection(exclude=["metrics/*", "variables/c"])
+    assert left_out_of(metrics, dimensions, selection) == [
+        ("metrics/a", "A", "metric"),
+        ("metrics/b", "b", "metric"),
+        ("variables/c", "C", "dimension"),
+    ]
+    # Without a pattern nothing is left out, also when the tags of the alerts change.
+    assert left_out_of(metrics, dimensions, None) == []
+    assert left_out_of(metrics, dimensions, Selection(alerts_for=["time"])) == []

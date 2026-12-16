@@ -259,6 +259,8 @@ A run that did not finish never says "No problems". The run stopped without sayi
 
 It also shows a warning when the run sees far fewer metrics or dimensions than the run before it. See [Troubleshooting](troubleshooting.md#fewer-components-than-last-time).
 
+When `--include` or `--exclude` left components out of the run, the status section says how many. Open the line to see the name, ID and kind of each one. This is not a problem, so the section can still say "No problems".
+
 ## Components Summary
 
 This tab shows every metric and every dimension of the data view. The groups go by dataset first and by kind second, e.g., "Metrics from Web events (event dataset)". The standard metrics and dimensions come first. Then come the event, summary, lookup and profile datasets, each by name, the derived fields, and the components of more than one dataset. See [What a run checks](usage.md#what-a-run-checks).
