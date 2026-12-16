@@ -2586,7 +2586,7 @@ def test_check_says_when_dimensions_cannot_be_counted(cfg, capsys):
     )
     out = capsys.readouterr().out
     assert "Dimension counts: not allowed" in out
-    assert "lack the permission to create filters" in out
+    assert "may lack the Segment Creation permission, under Reporting Tools." in out
     assert code == 5
 
 

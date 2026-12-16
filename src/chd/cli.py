@@ -169,15 +169,17 @@ SIGN_IN_AGAIN_FAILED = "The tool could not sign in again during the checks."
 ACCESS_FIX = (
     "Fix: in the Adobe Admin Console, add the OAuth Server-to-Server credential's technical "
     "account to a CJA product profile that includes this data view's metrics and dimensions "
-    "and allows anomaly detection and filters. Changes in the Admin Console can take a while to reach "
+    "and allows anomaly detection and Segment Creation. Changes in the Admin Console can take a "
+    "while to reach "
     "Customer Journey Analytics, so wait a little and run this check again."
 )
 
 # chd counts a dimension with a filter that it sends in each request. CJA can refuse it.
 FILTER_REFUSED_TEXT = (
     "Adobe refused the filter that chd uses to count a dimension, so a run cannot check the "
-    "dimensions of this data view. The metrics are still checked. The credential's product "
-    "profile may lack the permission to create filters."
+    "dimensions of this data view. The metrics are still checked. The product profile that "
+    "gives the credential this data view may lack the Segment Creation permission, under "
+    "Reporting Tools."
 )
 
 # The data view lacks the standard dataset ID dimension, so a run cannot count the events of

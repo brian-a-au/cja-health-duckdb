@@ -57,7 +57,8 @@ ISSUE_HEADINGS = {
     "unauthorized_dimension": "Some metrics or dimensions are not visible to this credential.",
     "unauthorized_segment": (
         "Adobe refused the filter that counts some dimensions, so they were not checked. The "
-        "credential's product profile may lack the permission to create filters."
+        "product profile that gives the credential this data view may lack the Segment Creation "
+        "permission, under Reporting Tools."
     ),
     "network_error": (
         "Some requests failed because of network problems. Running again may fix this."
