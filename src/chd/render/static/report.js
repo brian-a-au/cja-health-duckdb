@@ -2317,11 +2317,22 @@
         (run.segment_id ? " and segment" : "") + " in the database. Later runs will show here."));
       return;
     }
+    // An alert of a kind: a large drop or spike holds only past the slider's setting.
+    function holds(x) {
+      if (x.kind === "drop") return x.pct < -state.t;
+      if (x.kind === "spike") return x.pct > state.s;
+      return true;
+    }
     var rows = runs.map(function (h) {
       var drops = h.drops.filter(function (p) { return p < -state.t; }).length;
       var spikes = (h.spikes || []).filter(function (p) { return p > state.s; }).length;
-      return { h: h, drops: drops, spikes: spikes,
-        total: h.high + h.low + drops + spikes + h.zero };
+      var c = { high: h.high, low: h.low, drop: drops, spike: spikes, zero: h.zero };
+      // A derived field's alert counts once, with a component it is built from, as in the tiles.
+      (h.folds || []).forEach(function (f) {
+        if (holds(f) && f.sources.some(holds)) c[f.kind]--;
+      });
+      return { h: h, high: c.high, low: c.low, drops: c.drop, spikes: c.spike, zero: c.zero,
+        total: c.high + c.low + c.drop + c.spike + c.zero };
     });
     var max = rows.reduce(function (m, r) { return Math.max(m, r.total); }, 0);
     function totalCell(r) {
@@ -2349,7 +2360,7 @@
         function n(v) { return { c: numFmt.format(v), k: v }; }
         return [{ c: name, k: h.run_id },
           { c: el("span", { "class": "nowrap" }, fmtDay(h.day, true)), k: h.day }, n(h.checked),
-          n(h.high), n(h.low), n(r.drops), n(r.spikes), n(h.zero), totalCell(r), n(h.problems)];
+          n(r.high), n(r.low), n(r.drops), n(r.spikes), n(r.zero), totalCell(r), n(h.problems)];
       }), null, "history", { labelledby: "history-title" }));
     fitTables();
   }

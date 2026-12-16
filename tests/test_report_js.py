@@ -3786,6 +3786,57 @@ def test_a_derived_alert_is_listed_under_its_source(chrome, edges, tmp_path):
     assert "(metrics/event22): 80%" not in "\n".join(lines[:at] + lines[at + 2 :])
 
 
+HISTORY_TILES_PROBE = """
+function tiles() {
+  var out = {};
+  [].forEach.call(document.querySelectorAll("#tiles .tile"), function (t) {
+    out[t.querySelector(".tile-label").lastChild.textContent] =
+      t.querySelector(".tile-value").textContent;
+  });
+  return out;
+}
+function row() {
+  var tr = document.querySelector("#history tbody tr");
+  return [].map.call(tr.cells, function (c) { return c.textContent; });
+}
+var out = { "30": { tiles: tiles(), row: row() } };
+var slider = document.getElementById("change-alert");
+var spike = document.getElementById("spike-alert");
+SLIDER.forEach(function (p) {
+  slider.value = String(-p);
+  slider.dispatchEvent(new Event("input"));
+  spike.value = String(p);
+  spike.dispatchEvent(new Event("input"));
+  out[String(p)] = { tiles: tiles(), row: row() };
+});
+return out;
+"""
+
+
+@pytest.mark.parametrize(("method", "sensitivity"), METHOD_LEVELS)
+def test_this_runs_earlier_runs_row_matches_the_tiles(chrome, edges, tmp_path, method, sensitivity):
+    # The edge cases have derived fields whose alerts are listed under their sources, some only
+    # at some slider settings. The row of this run in Earlier runs counts them once, as the tiles
+    # do. The edge cases have one run, so a copy of its row stands for an earlier run.
+    view = build_view(*edges, method=method, sensitivity=sensitivity)
+    [this] = view["history"]
+    assert this["folds"]
+    view["history"] = [this, {**this, "run_id": 0, "today": "2026-11-06", "day": "2026-11-05"}]
+    probe = HISTORY_TILES_PROBE.replace("SLIDER", json.dumps(list(SLIDER)))
+    got = run_probe(chrome, render_html(view), probe, tmp_path)
+    for pct, page in got.items():
+        t = page["tiles"]
+        want = [
+            t["Above expected range"],
+            t["Below expected range"],
+            t["Large drops"],
+            t["Large spikes"],
+            t["Dropped to zero"],
+        ]
+        assert page["row"][3:8] == want, pct
+        assert page["row"][8] == str(sum(int(n) for n in want)), pct
+
+
 def _dataset_events(store, rid, threshold, spike, method, sensitivity, day):
     cur = store.con.execute(
         "FROM dataset_events(?, threshold := ?, spike_threshold := ?, method := ?,"

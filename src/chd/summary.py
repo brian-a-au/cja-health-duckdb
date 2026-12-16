@@ -613,23 +613,40 @@ ORDER BY s.sel_day
 # had data. Large drops need a weekday average, which only the last 7 days have, so they are not
 # here. A day with no stored value at all, or only empty ones, e.g., NaN, is left out, so the
 # page can show it as a day where no data was read.
+# A derived field's alert is left out on a day when a component in its built_from also has one,
+# as the alert lists list it under that component. The calendar counts only flags and values of
+# 0, so only those of the components in built_from count here.
 _CALENDAR_SQL = f"""
 WITH {_DV}, {_COMPS},
-v AS (
+a AS (
     SELECT d.day, d.value, c.component_id, c.gpos, c.number,
         {_ALERT_ANOMALY} AS anomaly,
         coalesce(c.alerts AND d.value = 0 AND d.day >= c.first_data, false) AS zero
     FROM dv d JOIN comps c ON c.component_id = d.component_id
     WHERE d.day BETWEEN $start AND $yesterday
+),
+src AS (
+    SELECT component_id, unnest(built_from) AS source_id
+    FROM components WHERE run_id = $run_id
+),
+folded AS (
+    SELECT DISTINCT h.day, h.component_id
+    FROM a h JOIN src s ON s.component_id = h.component_id
+    JOIN a p ON p.day = h.day AND p.component_id = s.source_id
+    WHERE (h.anomaly IS NOT NULL OR h.zero) AND (p.anomaly IS NOT NULL OR p.zero)
+),
+v AS (
+    SELECT a.*, f.component_id IS NOT NULL AS folded
+    FROM a LEFT JOIN folded f ON f.day = a.day AND f.component_id = a.component_id
 )
 SELECT CAST(day AS VARCHAR) AS day,
-    coalesce(list(component_id ORDER BY {_ORDER}) FILTER (WHERE anomaly = 'high'), [])
-        AS high,
-    coalesce(list(component_id ORDER BY {_ORDER}) FILTER (WHERE anomaly = 'low'), [])
-        AS low,
-    coalesce(list(component_id ORDER BY {_ORDER}) FILTER (WHERE zero AND anomaly IS NULL), [])
-        AS zero,
-    count(*) FILTER (WHERE anomaly IS NOT NULL OR zero) AS alerts
+    coalesce(list(component_id ORDER BY {_ORDER}) FILTER (WHERE anomaly = 'high'
+        AND NOT folded), []) AS high,
+    coalesce(list(component_id ORDER BY {_ORDER}) FILTER (WHERE anomaly = 'low'
+        AND NOT folded), []) AS low,
+    coalesce(list(component_id ORDER BY {_ORDER}) FILTER (WHERE zero AND anomaly IS NULL
+        AND NOT folded), []) AS zero,
+    count(*) FILTER (WHERE (anomaly IS NOT NULL OR zero) AND NOT folded) AS alerts
 FROM v
 GROUP BY day
 HAVING count(value) > 0
@@ -660,7 +677,9 @@ _LOCAL_HISTORY_DV = _local_dv(
 # a higher number than the runs made after it. A run made later with --date for an earlier
 # date is listed too. drops lists the change of every candidate for a large drop, so the page can
 # count them for the slider's setting. A failed or unfinished run is left out, unless it is
-# this one.
+# this one. folds lists each derived field that may have an alert, with the alerts of the
+# components in its built_from that may have one. The page leaves out the derived field's alert
+# when both hold at the slider's setting, as the tiles do.
 _HISTORY_SQL = f"""
 WITH cur AS (SELECT data_view_id, segment_id, today, started_at FROM runs WHERE run_id = $run_id),
 r AS (
@@ -692,6 +711,31 @@ last AS (
     FROM c JOIN r ON r.run_id = c.run_id
     LEFT JOIN dv d ON d.run_id = c.run_id AND d.component_id = c.component_id
         AND d.day = r.today - 1
+),
+-- The alert each component may have on the run's last day, by the same rules as the counts
+-- below. A large drop or spike holds only past the slider's setting.
+kinds AS (
+    SELECT run_id, component_id, pct,
+        CASE WHEN anomaly IS NOT NULL THEN anomaly
+            WHEN zero AND NOT unused THEN 'zero'
+            WHEN zero THEN NULL
+            WHEN alerts AND usual >= {MIN_USUAL} AND pct < -{MIN_CHANGE_ALERT} THEN 'drop'
+            WHEN alerts AND usual >= {MIN_USUAL} AND pct > {MIN_SPIKE_ALERT} THEN 'spike'
+        END AS kind
+    FROM last
+),
+src AS (
+    SELECT k.run_id, k.component_id, unnest(k.built_from) AS source_id
+    FROM components k JOIN r ON r.run_id = k.run_id
+),
+folds AS (
+    SELECT d.run_id,
+        {{'kind': d.kind, 'pct': d.pct,
+          'sources': list({{'kind': p.kind, 'pct': p.pct}} ORDER BY p.component_id)}} AS fold
+    FROM kinds d JOIN src s ON s.run_id = d.run_id AND s.component_id = d.component_id
+    JOIN kinds p ON p.run_id = d.run_id AND p.component_id = s.source_id
+    WHERE d.kind IS NOT NULL AND p.kind IS NOT NULL
+    GROUP BY d.run_id, d.component_id, d.kind, d.pct
 )
 SELECT r.run_id, CAST(r.today AS VARCHAR) AS today, CAST(r.today - 1 AS VARCHAR) AS day,
     r.status,
@@ -706,7 +750,9 @@ SELECT r.run_id, CAST(r.today AS VARCHAR) AS today, CAST(r.today - 1 AS VARCHAR)
     coalesce(list(l.pct ORDER BY l.pct) FILTER (WHERE l.alerts AND l.anomaly IS NULL
         AND NOT l.zero AND l.usual >= {MIN_USUAL} AND l.pct > {MIN_SPIKE_ALERT}), [])
         AS spikes,
-    (SELECT count(*) FROM issues i WHERE i.run_id = r.run_id) AS problems
+    (SELECT count(*) FROM issues i WHERE i.run_id = r.run_id) AS problems,
+    coalesce((SELECT list(f.fold ORDER BY f.fold) FROM folds f WHERE f.run_id = r.run_id), [])
+        AS folds
 FROM r LEFT JOIN last l ON l.run_id = r.run_id
 GROUP BY r.run_id, r.today, r.status, r.started_at
 ORDER BY r.today DESC, r.started_at DESC, r.run_id DESC
