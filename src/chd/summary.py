@@ -965,6 +965,13 @@ def build_view(
         "declines": _rows(store, _DECLINE_SQL, p),
         "pairs": _pairs(store, run_id, p),
         "issues": _rows(store, _ISSUES_SQL, p),
+        # The components that --include or --exclude left out, by kind and name.
+        "left_out": _rows(
+            store,
+            "SELECT component_id, name, kind FROM left_out WHERE run_id = $run_id "
+            "ORDER BY kind = 'dimension', lower(name), component_id",
+            p,
+        ),
         "component_drops": component_drops(store, run_id),
         # The events of each dataset on each day the reader can pick, by day.
         "datasets": datasets,

@@ -1233,6 +1233,12 @@ def _dry_run(args: argparse.Namespace, factory: Callable[..., Any]) -> int:
             )
         else:
             print(DATASETS_NOT_COUNTED)
+        if found.left_out:
+            n = len(found.left_out)
+            print(
+                f"--include or --exclude leaves out {n} "
+                f"{'component' if n == 1 else 'components'}. The report lists them."
+            )
     return 0
 
 

@@ -38,6 +38,8 @@ CREATE TABLE runs (
 -- The datasets of the data view's connection that the run saw, with their type, e.g., event
 -- or lookup. A run that could not read the connection has none.
 CREATE TABLE datasets (run_id INTEGER, dataset_id VARCHAR, name VARCHAR, type VARCHAR);
+-- The components that --include or --exclude left out of the run, so the report can list them.
+CREATE TABLE left_out (run_id INTEGER, component_id VARCHAR, name VARCHAR, kind VARCHAR);
 -- The Individual Component Summary pairs of a run: one dimension by one metric each.
 -- Pair 1 is fetched by chd run; chd individual adds more.
 CREATE TABLE pairs (
@@ -68,6 +70,7 @@ RUN_TABLES = (
     "components",
     "groups",
     "datasets",
+    "left_out",
     "daily_values",
     "top_items",
     "issues",
@@ -434,6 +437,15 @@ class Store:
             "run_id, dataset_id, name, type",
             "INTEGER, VARCHAR, VARCHAR, VARCHAR",
             [(run_id, d.id, d.name, d.type) for d in datasets],
+        )
+
+    def add_left_out(self, run_id: int, rows: list[tuple[str, str, str]]) -> None:
+        """The ID, name and kind of each component that the selection left out."""
+        self._insert(
+            "left_out",
+            "run_id, component_id, name, kind",
+            "INTEGER, VARCHAR, VARCHAR, VARCHAR",
+            [(run_id, *r) for r in rows],
         )
 
     def add_groups(self, run_id: int, groups: list[Group]) -> None:

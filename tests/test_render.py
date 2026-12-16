@@ -996,3 +996,21 @@ def test_a_run_made_with_lag_days_names_its_days(lag, date_given):
     ) in html
     assert 'id="date-note"' not in html
     assert f"Top 100 values on {last}" in html
+
+
+def test_the_report_lists_the_components_a_selection_left_out():
+    with tempfile.TemporaryDirectory() as tmp:
+        store, rid = sample_store(Path(tmp) / "s.duckdb")
+        try:
+            store.add_left_out(rid, [("variables/x", "<b>X</b>", "dimension")])
+            html = render_html(build_view(store, rid))
+            none = render_html(sample_view())
+        finally:
+            store.con.close()
+    assert (
+        "This run did not check 1 component, because <code>--include</code> or "
+        "<code>--exclude</code> left it out." in html
+    )
+    # A name from Adobe stays text.
+    assert "<li>&lt;b&gt;X&lt;/b&gt; <code>variables/x</code> (dimension)</li>" in html
+    assert 'id="left-out"' not in none

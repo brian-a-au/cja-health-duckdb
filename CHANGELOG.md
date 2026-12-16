@@ -19,7 +19,7 @@ The first release. `chd` checks the health of a Customer Journey Analytics data 
 - A run checks every dimension and metric of the data view. A dimension is counted as Occurrences with a filter that keeps the events where it has a value.
 - Each component is tagged by where its data comes from: a standard component, an event, summary, lookup or profile dataset, or a derived field. The report groups the components by dataset first and by kind second.
 - The components of lookup and profile datasets and the standard time dimensions raise no alert by default. `--alerts-for` turns their alerts on.
-- `chd run` has `--include` and `--exclude` to choose components by ID, name or schema path, and `--dry-run` to print what a run would check and how many requests it would make.
+- `chd run` has `--include` and `--exclude` to choose components by ID, name or schema path, and `--dry-run` to print what a run would check and how many requests it would make. The report lists the components that these options left out.
 - The report shows the daily events of each dataset above the component tables, from the standard Dataset ID dimension.
 - `chd run --lag-days` moves the run date back for data that lands late, e.g., a summary dataset that lands after midnight. The report says so under the run date.
 - `chd check --data-view` also tests the filter that counts a dimension. On some data views Adobe refuses it, and a run then checks only the metrics. `chd run` prints a warning in that case.
