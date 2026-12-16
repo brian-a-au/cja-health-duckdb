@@ -410,6 +410,8 @@ Data-view-wide event: 356 of the 356 components that collected data had a value 
 351 more alerts of this event are not listed. Add --every-alert to list them.
 ```
 
+A dataset event is a dataset with at least 3 alerts of any kind that cover at least half of its components that collected data and can raise alerts, e.g., when one dataset stopped. [The report](report.md#dataset-events) explains the rule. In the text, each dataset event gets one line that starts with "Dataset event:", after the data-view-wide events, e.g., "Dataset event: 12 of the 20 components of Web events (event dataset) that collected data and can raise alerts had an alert on 2026-11-11." Its alerts stay in the list.
+
 JSON and CSV keep one entry for each alert, so a program gets every alert, as before. The JSON adds a list of the events to each run, and an `event` field to each alert. The CSV adds an `event` column at the end.
 
 `json` gives one object with these fields:
@@ -434,6 +436,7 @@ Each run has these fields:
   - `since` and `at_least`: the start that most alerts of the event share, as in an alert. `since_alerts` counts the alerts with that start.
   - `new`: the number of alerts of the event that are new.
   - `text`: the line that the text output prints after "Data-view-wide event:".
+- `dataset_events`: one object for each dataset event, biggest first. It has the columns of the [`dataset_events()` macro](duckdb.md#dataset_eventsrun-), without `run_id` and `day`, and the field `text`: `dataset_id`, `name`, `type`, `alerts`, `components` and the line that the text output prints after "Dataset event:". A run without a dataset event has an empty list.
 - `alerts`: one object for each alert. The new alerts come first, and the others follow in the order of the `alerts()` macro. It has the columns of the macro: `alert`, `anomaly`, `component_id`, `name`, `group`, `metric_type`, `value`, `usual`, `expected`, `pct_vs_usual`, `since`, `days`, `at_least`, `is_new`, `event` and `also`. The run gives the `run_id` and the `day` of the macro.
   - `since`: the day the alert started, as YYYY-MM-DD.
   - `days`: the number of days from `since` to the day of the alerts, both counted.

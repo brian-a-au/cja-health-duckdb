@@ -1843,6 +1843,59 @@
     });
     return events;
   }
+  // ---- dataset events -------------------------------------------------------------------
+  // A dataset event is a dataset with at least DATASET_EVENT_MIN alerts of any kind on the
+  // chosen day, from at least EVENT_SHARE of its components that collected data and can raise
+  // alerts, by the rules of the dataset_events macro in views.sql. A component belongs to each
+  // of its datasets. The page counts the alerts of the lists after the sliders, so a derived
+  // field's alert that is listed under another component does not count. The datasets come
+  // from the page data in the order of the macro, so events of the same size keep it.
+  var DATASET_EVENT_MIN = data.dataset_event_min;
+  var collectedIds = {};
+  (data.views.week || []).forEach(function (r) {
+    if (!r.unused && canAlert(r)) collectedIds[r.component_id] = true;
+  });
+  function datasetEvents(parts) {
+    var alerting = {};
+    ALERT_PARTS.forEach(function (k) {
+      parts[k].forEach(function (a) { alerting[a.component_id] = true; });
+    });
+    var out = [];
+    (data.event_datasets || []).forEach(function (ds, i) {
+      var n = ds.members.filter(function (id) { return alerting[id]; }).length;
+      var c = ds.members.filter(function (id) { return collectedIds[id]; }).length;
+      if (n >= DATASET_EVENT_MIN && n >= EVENT_SHARE * c) {
+        out.push({ id: ds.id, title: ds.title, alerts: n, components: c, at: i });
+      }
+    });
+    out.sort(function (a, b) { return b.alerts - a.alerts || a.at - b.at; });
+    return out;
+  }
+  // For example "12 of the 20 components of Web events (event dataset) that collected data and
+  // can raise alerts had an alert on Fri, Nov 6 (yesterday)."
+  function datasetEventLine(ev) {
+    return ev.alerts + " of the " + ev.components + " components of " + ev.title +
+      " that collected data and can raise alerts had an alert on " + alertDayText() + ".";
+  }
+  function datasetEventsBlock(events) {
+    var g = el("section", { "class": "alert-group dataset-events",
+      "aria-labelledby": "dataset-events-title" });
+    var h = el("h3", { "class": "group-title", id: "dataset-events-title" }, "Dataset events");
+    h.appendChild(el("span", { "class": "group-count" },
+      events.length === 1 ? "1 dataset" : events.length + " datasets"));
+    g.appendChild(h);
+    var share = EVENT_SHARE === 0.5 ? "half" : Math.round(EVENT_SHARE * 100) + " percent";
+    g.appendChild(el("p", { "class": "hint" },
+      "At least " + share + " of the components of each of these datasets, and at least " +
+      DATASET_EVENT_MIN + ", had an alert of any kind. A dataset that stopped or changed often " +
+      "explains them. The lists below still show each alert."));
+    events.forEach(function (ev) {
+      g.appendChild(el("p", { "class": "event-line dataset-event", "data-dataset": ev.id },
+        datasetEventLine(ev)));
+    });
+    return g;
+  }
+
   function eventWhat(key) {
     if (key === "zero") return "a value of 0";
     if (key === "low") return "a value below the expected range";
@@ -1911,6 +1964,9 @@
       lines.push("Data-view-wide event: " + eventLine(ev));
       shownOf(ev).forEach(function (a) { lines.push(alertLine(a)); });
       lines.push(moreLine(ev));
+    });
+    datasetEvents(parts).forEach(function (ev) {
+      lines.push("Dataset event: " + datasetEventLine(ev));
     });
     // The alerts of an event are listed with it, so the sections leave them out.
     function section(title, all) {
@@ -2137,7 +2193,9 @@
     var events = dataViewEvents(parts);
     var of = eventOf(events);
     function outside(list) { return list.filter(function (a) { return !of[a.component_id]; }); }
+    var byDataset = datasetEvents(parts);
     if (events.length) host.appendChild(eventsBlock(events));
+    if (byDataset.length) host.appendChild(datasetEventsBlock(byDataset));
 
     // A list group: its heading counts all of its alerts. Its table holds the ones outside an
     // event, after the hint, and a note counts the others.
@@ -2397,6 +2455,10 @@
         unusualHeaders, shownOf(ev).map(ev.key === "zero" ? zeroCells : change ? changeCells :
           unusualCells)));
       box.appendChild(el("p", { style: MAIL.p }, moreLine(ev)));
+    });
+    datasetEvents(parts).forEach(function (ev) {
+      box.appendChild(el("p", { style: MAIL.h }, "Dataset event"));
+      box.appendChild(el("p", { style: MAIL.p }, datasetEventLine(ev)));
     });
     section("Unusual values, flagged by " + flaggedBy(false), parts.unusual, unusualHeaders,
       unusualCells);

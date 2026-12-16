@@ -116,7 +116,7 @@ To see every column of a table, run `DESCRIBE daily_values`. To see a quick prof
 
 ## Ready-made views and macros
 
-Every file comes with two views and three table macros. A view is a saved query that you use like a table. A table macro is a saved query that takes options. They use the same rules as the report, and the tests check that they agree.
+Every file comes with two views and four table macros. A view is a saved query that you use like a table. A table macro is a saved query that takes options. They use the same rules as the report, and the tests check that they agree.
 
 When a new version of `chd` changes these rules, the next `chd run`, `chd individual`, `chd prune` or `chd import` replaces the views and the macros in your file. Until then, your own SQL uses the old rules. If you built your own views on top of `component_days`, they follow the new rules after the update. [`chd alerts`](#print-the-alerts-with-chd-alerts) and the [alert email script](email-alerts.md) always use the rules of the `chd` that you run, also on a file with older views.
 
@@ -344,6 +344,23 @@ FROM data_view_events(4, for_day := '2026-11-04') SELECT event, alerts, componen
 ├─────────┼────────┼────────────┼────────────┼──────────────┼───────┤
 │ low     │    234 │        356 │ 2026-11-04 │          233 │   233 │
 └─────────┴────────┴────────────┴────────────┴──────────────┴───────┘
+```
+
+### `dataset_events(run, ...)`
+
+The datasets most of whose components alerted on the day, one row for each dataset. It takes the same options as `alerts()`, with the same defaults, e.g., `dataset_events(4, for_day := '2026-11-04')`.
+
+A dataset event needs at least 3 alerts of any kind from the components of one dataset, and they must be at least half of the components of the dataset that collected data in the run and can raise alerts. A component belongs to each dataset in its `dataset_ids`, so a component of two datasets counts in both. A derived field's alert that `alerts()` lists under another component does not count. When one dataset stopped, e.g., because its data did not land, its components alert together while the others stay normal. The data view events above need half of the whole data view, so they can miss it. The columns:
+
+- `run_id` and `day`: as in `alerts()`.
+- `dataset_id`, `name` and `type`: the dataset. `name` and `type` are empty when the run could not read the connection of the data view.
+- `alerts`: the number of alerts of its components on the day.
+- `components`: the number of its components that collected data in the run and can raise alerts.
+
+The biggest event comes first, and events of the same size come by name. The report and `chd alerts` give each dataset event one line, e.g., "12 of the 20 components of Web events (event dataset) that collected data and can raise alerts had an alert on 2026-11-06." The alerts stay in their lists.
+
+```sql
+FROM dataset_events(4) SELECT name, type, alerts, components;
 ```
 
 ### `anomaly_days(run, method := 'adobe', min_usual := 10, sensitivity := 'normal')`
@@ -772,7 +789,7 @@ with duckdb.connect("data/chd.duckdb", read_only=True) as con:
 | `read_csv`, `read_xlsx`, `FROM 'file.parquet'` | reads files with no import step |
 | `COPY ... TO` | writes CSV, JSON, Parquet or Excel |
 | `SET VARIABLE` and `getvariable` | keeps a value between queries |
-| Views and table macros | saved queries inside the file: `latest_runs`, `component_days`, `alerts()`, `data_view_events()`, `anomaly_days()` |
+| Views and table macros | saved queries inside the file: `latest_runs`, `component_days`, `alerts()`, `data_view_events()`, `dataset_events()`, `anomaly_days()` |
 | `SUMMARIZE`, `DESCRIBE` | profiles a table in one line |
 | `bar()` | draws a bar chart as text |
 | `regexp_matches` | matches components to owners by pattern |

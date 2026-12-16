@@ -2925,13 +2925,32 @@ def together(tmp_path_factory):
     for n in range(1, 22):
         cid = f"metrics/event{n}"
         name = ODD_EVENT_NAMES.get(n, f"Event {n}")
-        comps.append(Component(cid, name, "metric", "metrics", n, Column(cid, cid), True))
+        comps.append(
+            Component(
+                cid,
+                name,
+                "metric",
+                "metrics",
+                n,
+                Column(cid, cid),
+                True,
+                dataset_ids=TOGETHER_DATASETS[(n - 1) // 7],
+            )
+        )
         values += _event_series(cid, n)
     store.add_components(rid, comps)
     store.add_daily_values(rid, values)
+    store.add_datasets(
+        rid, [Dataset("ds_a", "Web events", "event"), Dataset("ds_b", "App events", None)]
+    )
     store.finish_run(rid, "ok")
     yield store, rid
     store.con.close()
+
+
+# The datasets of the components of together, 7 components each. The last 7 are in two
+# datasets. ds_c has no name, because the run could not read it.
+TOGETHER_DATASETS = (("ds_a",), ("ds_b",), ("ds_a", "ds_c"))
 
 
 # For each day of the Day picker and each slider setting, reads the event boxes and the alert
@@ -2956,7 +2975,10 @@ function read() {
       summary: d.querySelector("summary").textContent, open: d.open, ids: codes(d) };
   });
   var head = document.querySelector("#alerts h3#events-title");
-  return { events: events, head: head ? head.textContent : null,
+  var datasets = [].map.call(document.querySelectorAll("#alerts .dataset-event"), function (p) {
+    return { id: p.getAttribute("data-dataset"), line: p.textContent };
+  });
+  return { events: events, head: head ? head.textContent : null, datasets: datasets,
     unusual: list("unusual-title"), drops: list("drops-title"), spikes: list("spikes-title"),
     zero: list("zero-title"), text: document.getElementById("alert-text").value,
     spikeShown: document.getElementById("spike-alert-value").textContent };
@@ -3762,3 +3784,45 @@ def test_a_derived_alert_is_listed_under_its_source(chrome, edges, tmp_path):
     at = next(i for i, line in enumerate(lines) if "(metrics/event5): " in line)
     assert lines[at + 1] == "  " + also22
     assert "(metrics/event22): 80%" not in "\n".join(lines[:at] + lines[at + 2 :])
+
+
+def _dataset_events(store, rid, threshold, spike, method, sensitivity, day):
+    cur = store.con.execute(
+        "FROM dataset_events(?, threshold := ?, spike_threshold := ?, method := ?,"
+        " sensitivity := ?, for_day := ?)",
+        [rid, threshold, spike, method, sensitivity, day],
+    )
+    cols = [d[0] for d in cur.description]
+    return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+@pytest.mark.parametrize(("method", "sensitivity"), METHOD_LEVELS)
+def test_page_dataset_events_match_the_dataset_events_macro(
+    event_pages, together, method, sensitivity
+):
+    store, rid = together
+    titles = {"ds_a": "Web events (event dataset)", "ds_b": "App events", "ds_c": "ds_c"}
+    seen = set()
+    for iso, by_pct in event_pages(method, sensitivity).items():
+        day = date.fromisoformat(iso)
+        for pct, page in by_pct.items():
+            spike = int(page["spikeShown"].strip("+%"))
+            macro = _dataset_events(
+                store, rid, int(pct) / 100, spike / 100, method, sensitivity, day
+            )
+            when = f"{day:%a}, {_short(day)}" + (" (yesterday)" if day == YESTERDAY else "")
+            want = [
+                {
+                    "id": m["dataset_id"],
+                    "line": f"{m['alerts']} of the {m['components']} components of "
+                    f"{titles[m['dataset_id']]} that collected data and can raise alerts had an "
+                    f"alert on {when}.",
+                }
+                for m in macro
+            ]
+            assert page["datasets"] == want, (iso, pct)
+            seen.update(m["dataset_id"] for m in macro)
+            for w in want:
+                assert f"Dataset event: {w['line']}" in page["text"]
+    # The data reach an event in two datasets on some day and setting. ds_c never has one.
+    assert seen == {"ds_a", "ds_b"}

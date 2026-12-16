@@ -414,6 +414,12 @@ The events follow the chosen day, the anomaly method and the sliders. Moving the
 
 The [`data_view_events()` macro](duckdb.md#data_view_eventsrun-) gives the same events for your own SQL, and the `event` column of `alerts()` says which event each alert belongs to. `chd alerts` and the alert email give each event one line, too. See [Usage](usage.md#data-view-wide-events-in-the-output).
 
+### Dataset events
+
+A dataset event is a dataset most of whose components alerted on the chosen day, e.g., because the data of that dataset stopped. It needs at least 3 alerts of any kind from the components of the dataset, and at least half of the components of the dataset that collected data in the run and can raise alerts. A component of two datasets counts in both. A derived field's alert that is listed under another component does not count.
+
+The data view events above need half of the whole data view. When one dataset of several stopped, its components can stay well below that, so the dataset event says it instead. Each dataset event gets one line under "Dataset events", e.g., "12 of the 20 components of Web events (event dataset) that collected data and can raise alerts had an alert on Fri, Nov 6 (yesterday)." The lists below still show each alert, and the copied alerts start with the line. The events follow the chosen day, the anomaly method and the sliders. The [`dataset_events()` macro](duckdb.md#dataset_eventsrun-) gives the same events for your own SQL, and `chd alerts` prints the same line.
+
 ### Copying
 
 **Copy alerts** puts two versions on the clipboard at once:
