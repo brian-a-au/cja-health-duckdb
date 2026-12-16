@@ -1,0 +1,29 @@
+{
+  "spec": "adobe-credentials/v1",
+  "tool": "cja-health-duckdb",
+  "tool_version": "0.1.0",
+  "not_applicable": [
+    {
+      "rule": "L1.1",
+      "reason": "Only the part about a worker or a child process, case mask-009. chd starts no child process and passes the credential to no other program. The rest of the rule applies and is met.",
+      "cases": [
+        "mask-009"
+      ]
+    },
+    {
+      "rule": "L1.3",
+      "reason": "Only the part about files and folders that a tool writes, cases perm-001, perm-002 and perm-003. chd only reads profiles and config files and writes no credential. The warning for a file that others can read applies and is met.",
+      "cases": [
+        "perm-001",
+        "perm-002",
+        "perm-003"
+      ]
+    }
+  ],
+  "differences": [
+    {
+      "rule": "L2.5",
+      "summary": "Only the part about the JSON of the live test. When chd check --format json finds no credential, or the lookup stops with a problem, chd prints the error on stderr, prints no JSON and exits with 1. The live test schema of version 1 has no shape for a run that has no credential, and the standard keeps this as a known fault of version 1."
+    }
+  ]
+}

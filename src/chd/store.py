@@ -1,0 +1,616 @@
+"""DuckDB store: every run is kept, keyed by run_id."""
+
+from __future__ import annotations
+
+import re
+from datetime import date, datetime
+from importlib import resources
+from pathlib import Path
+from typing import Any, Literal
+
+import duckdb
+
+from chd.api.reports import DailyValue
+from chd.catalog import Component, Dataset, Group
+
+# Bump when the tables change. chd does not upgrade files: a file with another version is
+# refused, and you start a new file. chd import then copies the runs of the old file into it.
+SCHEMA_VERSION = 1
+
+# The oldest layout that chd import reads. It copies by column name, so a layout change that
+# only adds or removes columns needs nothing. Raise this when a change is of another kind and
+# transfer.py gets no conversion for it.
+IMPORT_FROM_VERSION = 1
+
+# Bump when sql/views.sql changes. When chd opens a file for writing, it replaces the views and
+# the macros of a file with another views version, or with none. The views in a file then follow
+# the same rules as the chd that last wrote to it, so the alert line of chd run agrees with its
+# report, also after going back to an older chd.
+VIEWS_VERSION = 1
+
+_SCHEMA = """
+CREATE TABLE schema_version (version INTEGER);
+CREATE SEQUENCE run_seq START 1;
+CREATE TABLE runs (
+    run_id INTEGER PRIMARY KEY, data_view_id VARCHAR, data_view_name VARCHAR, filter_id VARCHAR,
+    today DATE, timezone VARCHAR, tool_version VARCHAR, status VARCHAR,
+    started_at TIMESTAMP, finished_at TIMESTAMP, date_given BOOLEAN, lag_days INTEGER);
+-- The datasets of the data view's connection that the run saw, with their type, e.g., event
+-- or lookup. A run that could not read the connection has none.
+CREATE TABLE datasets (run_id INTEGER, dataset_id VARCHAR, name VARCHAR, type VARCHAR);
+-- The Individual Component Summary pairs of a run: one dimension by one metric each.
+-- Pair 1 is fetched by chd run; chd individual adds more.
+CREATE TABLE pairs (
+    run_id INTEGER, pair INTEGER, dimension VARCHAR, metric VARCHAR, dimension_name VARCHAR,
+    metric_name VARCHAR, metric_type VARCHAR, added_at TIMESTAMP);
+-- source is where the component's data comes from: standard, event, summary, derived, lookup
+-- or profile. alerts says whether it can raise alerts. Its values show either way.
+CREATE TABLE components (
+    run_id INTEGER, component_id VARCHAR, name VARCHAR, kind VARCHAR, "group" VARCHAR,
+    number INTEGER, metric_id VARCHAR, exists_dimension VARCHAR, allowed_for_reporting BOOLEAN,
+    metric_type VARCHAR, source VARCHAR, dataset_ids VARCHAR[], dataset_type VARCHAR,
+    schema_path VARCHAR, source_field VARCHAR, hidden BOOLEAN, alerts BOOLEAN);
+-- The groups of a run's components in report order, e.g., the metrics of one dataset.
+CREATE TABLE groups (run_id INTEGER, "group" VARCHAR, title VARCHAR, position INTEGER);
+CREATE TABLE daily_values (
+    run_id INTEGER, component_id VARCHAR, day DATE, value DOUBLE,
+    expected DOUBLE, upper DOUBLE, lower DOUBLE, anomaly BOOLEAN);
+CREATE TABLE top_items (
+    run_id INTEGER, pair INTEGER, period VARCHAR, rank INTEGER, item VARCHAR, value DOUBLE);
+CREATE TABLE issues (
+    run_id INTEGER, scope VARCHAR, component_id VARCHAR, code VARCHAR, message VARCHAR);
+"""
+
+
+# Every table whose rows belong to a run. `runs` goes last.
+RUN_TABLES = (
+    "pairs",
+    "components",
+    "groups",
+    "datasets",
+    "daily_values",
+    "top_items",
+    "issues",
+    "runs",
+)
+
+
+def _views() -> str:
+    """The views and the table macros from chd/sql/views.sql."""
+    return resources.files("chd").joinpath("sql/views.sql").read_text(encoding="utf-8")
+
+
+def temporary_views() -> str:
+    """The views and the macros of chd/sql/views.sql as temporary ones, for one session.
+
+    DuckDB looks for a name among the temporary objects first, so in that session they stand in
+    for the views and the macros that the file holds, whatever version of chd wrote them. They
+    can be made on a file that is open read-only. A DROP statement removes an older view or
+    macro from a file. A session has nothing to remove, so it is left out. Every other statement
+    of views.sql is CREATE OR REPLACE, as AGENTS.md requires.
+    """
+    sql = re.sub(r"^DROP\b[^;]*;", "", _views(), flags=re.MULTILINE)
+    return re.sub(r"\bCREATE OR REPLACE (VIEW|MACRO)\b", r"CREATE OR REPLACE TEMP \1", sql)
+
+
+def _first(cur: duckdb.DuckDBPyConnection) -> Any:
+    """The first column of the first row of a result, or None when it has no row."""
+    row = cur.fetchone()
+    return None if row is None else row[0]
+
+
+def _update_views(con: duckdb.DuckDBPyConnection) -> None:
+    """Write the views and the macros when the file holds another version of them, or none.
+
+    Files made by chd 0.1.2 and earlier have no views_version table. It all happens in one
+    transaction, so a failure keeps the old views.
+    """
+    has_table = _first(
+        con.execute(
+            "SELECT count(*) FROM information_schema.tables"
+            " WHERE table_schema = 'main' AND table_name = 'views_version'"
+        )
+    )
+    if has_table:
+        found = _first(con.execute("SELECT max(version) FROM views_version"))
+        if found == VIEWS_VERSION:
+            return
+    _in_transaction(con, _write_views)
+
+
+def _write_views(con: duckdb.DuckDBPyConnection) -> None:
+    con.execute(_views())
+    con.execute("CREATE TABLE IF NOT EXISTS views_version (version INTEGER)")
+    con.execute("DELETE FROM views_version")
+    con.execute("INSERT INTO views_version (version) VALUES (?)", [VIEWS_VERSION])
+
+
+def _make_new(con: duckdb.DuckDBPyConnection) -> None:
+    """Write the tables, their version, the views and the views version of a new file."""
+    con.execute(_SCHEMA)
+    con.execute("INSERT INTO schema_version (version) VALUES (?)", [SCHEMA_VERSION])
+    _write_views(con)
+
+
+def _in_transaction(con: duckdb.DuckDBPyConnection, write: Any) -> None:
+    """Run write(con) in one transaction, so that a failure or Ctrl-C changes nothing."""
+    con.execute("BEGIN TRANSACTION")
+    try:
+        write(con)
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    con.execute("COMMIT")
+
+
+class SchemaVersionError(ValueError):
+    """The database file was written by a different version of chd."""
+
+
+def _version_message(path: Path, found: object) -> str:
+    """What to do with a file of another layout: update chd, import its runs, or start again."""
+    start = f"The database {path} was made by a different version of chd. "
+    if isinstance(found, int) and found > SCHEMA_VERSION:
+        return start + "That version is newer. Update chd, or choose another file with --db."
+    if isinstance(found, int) and found >= IMPORT_FROM_VERSION:
+        old = path.with_name(f"{path.stem}-old{path.suffix}")
+        return (
+            start + f"To keep its runs, rename the file to {old.name}, then run "
+            f"chd import {old} --db {path}. Or choose another file with --db."
+        )
+    return start + "Delete the file to start again, or choose another file with --db."
+
+
+# The range of DuckDB's BIGINT, the 64-bit whole numbers.
+BIGINT_MIN = -(2**63)
+BIGINT_MAX = 2**63 - 1
+
+
+class StoreError(Exception):
+    """The database file could not be opened. The message says why in plain words."""
+
+
+# DuckDB's words for a file that another program holds open. The first two come on Linux and
+# macOS. The last two come on Windows: the first when Windows can name the other program, the
+# second when it cannot.
+LOCKED_WORDS = (
+    "could not set lock",
+    "conflicting lock",
+    "file is already open in",
+    "being used by another process",
+)
+
+
+# DuckDB downloads and loads an extension by itself when a statement needs one. chd needs none of
+# them, so every connection turns this off, and the tool never contacts DuckDB's servers. Each
+# connection to the same file in one program must use the same settings, or DuckDB refuses it.
+NO_AUTO_EXTENSIONS: dict[str, str | bool | int | float | list[str]] = {
+    "autoinstall_known_extensions": False,
+    "autoload_known_extensions": False,
+}
+
+
+class NotDuckDBError(StoreError):
+    """The file is not a DuckDB file. A caller may add where to choose another file."""
+
+
+def connect(path: Path | str, read_only: bool = False) -> duckdb.DuckDBPyConnection:
+    """A DuckDB connection to the file that never downloads or loads an extension.
+
+    The two settings above do not cover a file of another kind. For a SQLite file, DuckDB loads
+    its SQLite extension when it is installed, because the kind of the file asks for it. So a
+    file that is not a DuckDB file is refused before DuckDB opens it, also an empty file. A
+    missing file becomes a new database, as before.
+    """
+    if _is_duckdb_file(Path(path)) is False:
+        raise NotDuckDBError(f"The file {path} is not a DuckDB database.")
+    return duckdb.connect(str(path), read_only=read_only, config=dict(NO_AUTO_EXTENSIONS))
+
+
+def _is_duckdb_file(path: Path) -> bool | None:
+    """Whether the file starts with the header of a DuckDB file, or None when it cannot be read.
+
+    A missing file gives None. A file that is shorter than the header, e.g., an empty file, is
+    not a DuckDB file.
+    """
+    try:
+        with path.open("rb") as f:
+            head = f.read(12)
+    except OSError:
+        return None
+    # A DuckDB file has "DUCK" at bytes 8 to 12.
+    return head[8:12] == b"DUCK"
+
+
+def _connect(path: Path, read_only: bool) -> duckdb.DuckDBPyConnection:
+    if read_only and not path.exists():
+        raise StoreError(
+            f"There is no database at {path}. Make a run first, or choose the file with --db."
+        )
+    try:
+        return connect(path, read_only=read_only)
+    except NotDuckDBError as e:
+        raise StoreError(f"{e} Choose another file with --db.") from None
+    except duckdb.Error as e:
+        text = str(e)
+        if any(words in text.lower() for words in LOCKED_WORDS):
+            raise StoreError(
+                f"The database {path} is in use by another program, e.g., a DuckDB session or "
+                "another chd command that writes to it. Close that program or wait for it to "
+                "finish, then try again."
+            ) from None
+        raise StoreError(f"Could not open the database {path} ({type(e).__name__}).") from None
+
+
+class Store:
+    def __init__(self, con: duckdb.DuckDBPyConnection) -> None:
+        self.con = con
+
+    @classmethod
+    def open(cls, path: Path, read_only: bool = False, create: bool = True) -> Store:
+        """Open the database, and create it when create is true.
+
+        read_only opens an existing file without a write lock, so it can be read while a DuckDB
+        session also has it open read-only. Commands that only work on stored runs pass
+        create=False, so that a wrong path does not leave a new empty file behind.
+        """
+        path = Path(path)
+        if not (read_only or create) and not path.exists():
+            raise StoreError(f"There is no database at {path}. Choose the file with --db.")
+        if not read_only:
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                raise StoreError(
+                    f"The folder {path.parent} for the database could not be made "
+                    f"({e.strerror or type(e).__name__}). Choose another file with --db."
+                ) from None
+        con = _connect(path, read_only)
+        try:
+            tables = {
+                r[0]
+                for r in con.execute(
+                    "SELECT table_name FROM information_schema.tables WHERE table_schema = 'main'"
+                ).fetchall()
+            }
+            if not tables and read_only:
+                raise StoreError(f"The database {path} holds no chd runs.")
+            if not tables:
+                _in_transaction(con, _make_new)
+            elif "schema_version" not in tables:
+                # Every released version of chd made this table, so another program made the
+                # file. Its tables are not ours to delete.
+                raise StoreError(
+                    f"The database {path} is not an chd database. Choose another file with --db."
+                )
+            else:
+                found = _first(con.execute("SELECT max(version) FROM schema_version"))
+                if found != SCHEMA_VERSION:
+                    raise SchemaVersionError(_version_message(path, found))
+                # A read-only file cannot be changed. chd render and chd runs do not use the
+                # views, and chd alerts calls use_current_views().
+                if not read_only:
+                    _update_views(con)
+        except BaseException:
+            con.close()
+            raise
+        return cls(con)
+
+    def use_current_views(self) -> None:
+        """Use the views and the macros of this version of chd until the connection closes.
+
+        They are temporary, so this works on a file that is open read-only, and the file keeps
+        the views of the version that last wrote to it.
+        """
+        self.con.execute(temporary_views())
+
+    def _insert(self, table: str, columns: str, types: str, rows: list[tuple]) -> None:
+        """Insert many rows with one statement.
+
+        executemany runs one statement per row and took about 0.5 s for the 1,840 rows of one
+        trend batch. This passes each column as one list and unnests them together, which
+        takes about 10 ms. columns and types are comma-separated lists in the same order.
+        """
+        if not rows:
+            return
+        lists = [list(col) for col in zip(*rows, strict=True)]
+        select = ", ".join(f"unnest(?::{t.strip()}[])" for t in types.split(","))
+        self.con.execute(f"INSERT INTO {table} ({columns}) SELECT {select}", lists)
+
+    def create_run(
+        self,
+        data_view_id: str,
+        data_view_name: str,
+        filter_id: str | None,
+        today: date,
+        timezone: str,
+        tool_version: str,
+        date_given: bool = False,
+        lag_days: int = 0,
+    ) -> int:
+        """date_given is true when chd run --date set the run date, not today's date.
+
+        lag_days is how many days late the newest data is known to land, from --lag-days.
+        """
+        return _first(
+            self.con.execute(
+                "INSERT INTO runs (run_id, data_view_id, data_view_name, filter_id, today, timezone,"
+                " tool_version, status, started_at, finished_at, date_given, lag_days)"
+                " VALUES (nextval('run_seq'), ?, ?, ?, ?, ?, ?, 'running', ?, NULL, ?, ?)"
+                " RETURNING run_id",
+                [
+                    data_view_id,
+                    data_view_name,
+                    filter_id,
+                    today,
+                    timezone,
+                    tool_version,
+                    datetime.now(),
+                    date_given,
+                    lag_days,
+                ],
+            )
+        )
+
+    def set_status(self, run_id: int, status: str) -> None:
+        """Change only the status, e.g. when a pair added later had problems."""
+        self.con.execute("UPDATE runs SET status = ? WHERE run_id = ?", [status, run_id])
+
+    def add_pair(
+        self,
+        run_id: int,
+        dimension: str,
+        metric: str,
+        dimension_name: str | None = None,
+        metric_name: str | None = None,
+        metric_type: str | None = None,
+    ) -> int:
+        """Store a pair for the run and return its number: 1 for the first, then 2, 3 and so on."""
+        return _first(
+            self.con.execute(
+                "INSERT INTO pairs (run_id, pair, dimension, metric, dimension_name, metric_name,"
+                " metric_type, added_at)"
+                " SELECT ?, coalesce(max(pair), 0) + 1, ?, ?, ?, ?, ?, ? FROM pairs WHERE run_id = ?"
+                " RETURNING pair",
+                [
+                    run_id,
+                    dimension,
+                    metric,
+                    dimension_name,
+                    metric_name,
+                    metric_type,
+                    datetime.now(),
+                    run_id,
+                ],
+            )
+        )
+
+    def list_pairs(self, run_id: int) -> list[dict]:
+        cur = self.con.execute("SELECT * FROM pairs WHERE run_id = ? ORDER BY pair", [run_id])
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+    def finish_run(self, run_id: int, status: Literal["ok", "partial", "failed"]) -> None:
+        self.con.execute(
+            "UPDATE runs SET status = ?, finished_at = ? WHERE run_id = ?",
+            [status, datetime.now(), run_id],
+        )
+
+    def add_components(self, run_id: int, components: list[Component]) -> None:
+        self._insert(
+            "components",
+            'run_id, component_id, name, kind, "group", number, metric_id, exists_dimension,'
+            " allowed_for_reporting, metric_type, source, dataset_ids, dataset_type, schema_path,"
+            " source_field, hidden, alerts",
+            "INTEGER, VARCHAR, VARCHAR, VARCHAR, VARCHAR, INTEGER, VARCHAR, VARCHAR, BOOLEAN,"
+            " VARCHAR, VARCHAR, VARCHAR[], VARCHAR, VARCHAR, VARCHAR, BOOLEAN, BOOLEAN",
+            [
+                (
+                    run_id,
+                    c.id,
+                    c.name,
+                    c.kind,
+                    c.group,
+                    c.number,
+                    c.column.metric_id,
+                    c.column.exists_dimension,
+                    c.allowed_for_reporting,
+                    c.metric_type,
+                    c.source,
+                    list(c.dataset_ids),
+                    c.dataset_type,
+                    c.schema_path,
+                    c.source_field,
+                    c.hidden,
+                    c.alerts,
+                )
+                for c in components
+            ],
+        )
+
+    def add_datasets(self, run_id: int, datasets: list[Dataset]) -> None:
+        self._insert(
+            "datasets",
+            "run_id, dataset_id, name, type",
+            "INTEGER, VARCHAR, VARCHAR, VARCHAR",
+            [(run_id, d.id, d.name, d.type) for d in datasets],
+        )
+
+    def add_groups(self, run_id: int, groups: list[Group]) -> None:
+        self._insert(
+            "groups",
+            'run_id, "group", title, position',
+            "INTEGER, VARCHAR, VARCHAR, INTEGER",
+            [(run_id, g.key, g.title, i) for i, g in enumerate(groups)],
+        )
+
+    def run_groups(self, run_id: int) -> list[Group]:
+        """The groups of a run in report order. A run without stored groups gives the groups
+        of its components in the order they were stored, each titled with its key, e.g.,
+        "Metrics" for the group "metrics"."""
+        rows = self.con.execute(
+            'SELECT "group", title FROM groups WHERE run_id = ? ORDER BY position', [run_id]
+        ).fetchall()
+        if not rows:
+            rows = self.con.execute(
+                'SELECT "group", upper("group"[1]) || "group"[2:] FROM components WHERE run_id = ?'
+                ' GROUP BY "group" ORDER BY min(rowid)',
+                [run_id],
+            ).fetchall()
+        return [Group(str(k), str(t)) for k, t in rows]
+
+    def add_daily_values(self, run_id: int, values: list[DailyValue]) -> None:
+        self._insert(
+            "daily_values",
+            "run_id, component_id, day, value, expected, upper, lower, anomaly",
+            "INTEGER, VARCHAR, DATE, DOUBLE, DOUBLE, DOUBLE, DOUBLE, BOOLEAN",
+            [
+                (run_id, v.component_id, v.day, v.value, v.expected, v.upper, v.lower, v.anomaly)
+                for v in values
+            ],
+        )
+
+    def add_top_items(
+        self,
+        run_id: int,
+        period: Literal["current", "historical"],
+        rows: list[tuple[int, str, float]],
+        pair: int = 1,
+    ) -> None:
+        self._insert(
+            "top_items",
+            "run_id, pair, period, rank, item, value",
+            "INTEGER, INTEGER, VARCHAR, INTEGER, VARCHAR, DOUBLE",
+            [(run_id, pair, period, r, item, v) for r, item, v in rows],
+        )
+
+    def add_issue(
+        self, run_id: int, scope: str, component_id: str | None, code: str, message: str
+    ) -> None:
+        self.con.execute(
+            "INSERT INTO issues (run_id, scope, component_id, code, message)"
+            " VALUES (?, ?, ?, ?, ?)",
+            [run_id, scope, component_id, code, message],
+        )
+
+    def add_unread_issues(self, run_id: int, code: str, message: str) -> None:
+        """Add a column issue for each component of the run with no daily value and no issue."""
+        self.con.execute(
+            "INSERT INTO issues (run_id, scope, component_id, code, message)"
+            " SELECT c.run_id, 'column', c.component_id, $code, $message FROM components c"
+            " WHERE c.run_id = $r"
+            " AND NOT EXISTS (FROM daily_values v WHERE v.run_id = $r"
+            " AND v.component_id = c.component_id)"
+            " AND NOT EXISTS (FROM issues i WHERE i.run_id = $r AND i.component_id = c.component_id)"
+            " ORDER BY c.rowid",
+            {"r": run_id, "code": code, "message": message},
+        )
+
+    def issue_codes(self, run_id: int) -> set[str]:
+        """The codes of the issues that the run holds."""
+        cur = self.con.execute("SELECT DISTINCT code FROM issues WHERE run_id = ?", [run_id])
+        return {r[0] for r in cur.fetchall()}
+
+    def list_runs(self) -> list[dict]:
+        cur = self.con.execute("SELECT * FROM runs ORDER BY run_id DESC")
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+    def get_run(self, run_id: int) -> dict:
+        """The run with this number. KeyError when there is none, e.g., for a number that does
+        not fit in a BIGINT, which DuckDB would refuse to compare."""
+        if not BIGINT_MIN <= run_id <= BIGINT_MAX:
+            raise KeyError(f"no run {run_id}")
+        cur = self.con.execute("SELECT * FROM runs WHERE run_id = ?", [run_id])
+        cols = [d[0] for d in cur.description]
+        row = cur.fetchone()
+        if row is None:
+            raise KeyError(f"no run {run_id}")
+        return dict(zip(cols, row))
+
+    def runs_to_prune(self, run_ids: list[int], before: date | None) -> list[dict]:
+        """The stored runs that match any given run number, or whose run date is before `before`."""
+        if not run_ids and before is None:
+            return []
+        # A number past the 64-bit limit cannot be cast to BIGINT, and no run has it.
+        ids = [i for i in run_ids if BIGINT_MIN <= i <= BIGINT_MAX]
+        cur = self.con.execute(
+            "SELECT * FROM runs WHERE list_contains(?::BIGINT[], run_id)"
+            " OR (?::DATE IS NOT NULL AND today < ?::DATE) ORDER BY run_id",
+            [ids, before, before],
+        )
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+    def delete_runs(self, run_ids: list[int]) -> None:
+        """Delete these runs from every table, all or nothing."""
+        if not run_ids:
+            return
+        ids = list(run_ids)
+
+        def delete(con: duckdb.DuckDBPyConnection) -> None:
+            for table in RUN_TABLES:
+                con.execute(f"DELETE FROM {table} WHERE list_contains(?::BIGINT[], run_id)", [ids])
+
+        _in_transaction(self.con, delete)
+        # Write the change to the file now, so the space can be reused.
+        self.con.execute("CHECKPOINT")
+
+    def pair_has_data(self, run_id: int, pair: int, series_id: str) -> bool:
+        """Whether the pair stored any row: a top 100 item or a daily value."""
+        return bool(
+            _first(
+                self.con.execute(
+                    "SELECT EXISTS (FROM top_items WHERE run_id = $r AND pair = $p)"
+                    " OR EXISTS (FROM daily_values WHERE run_id = $r AND component_id = $s)",
+                    {"r": run_id, "p": pair, "s": series_id},
+                )
+            )
+        )
+
+    def delete_pair(self, run_id: int, pair: int, series_id: str) -> None:
+        """Remove one pair and every row stored for it, all or nothing.
+
+        Used when chd individual stops part way, so that the same pair can be tried again, and
+        when it replaces a pair that stored nothing. series_id is the component_id of the pair's
+        daily trend, e.g. "individual/2".
+        """
+
+        def delete(con: duckdb.DuckDBPyConnection) -> None:
+            for table in ("pairs", "top_items"):
+                con.execute(f"DELETE FROM {table} WHERE run_id = ? AND pair = ?", [run_id, pair])
+            for table in ("daily_values", "issues"):
+                con.execute(
+                    f"DELETE FROM {table} WHERE run_id = ? AND component_id = ?",
+                    [run_id, series_id],
+                )
+
+        _in_transaction(self.con, delete)
+
+    def component_counts(self, run_id: int, groups: list[str]) -> dict[str, int]:
+        """How many components of each group the run stored."""
+        rows = self.con.execute(
+            'SELECT "group", count(*) FROM components WHERE run_id = ?'
+            ' AND list_contains(?::VARCHAR[], "group") GROUP BY "group"',
+            [run_id, list(groups)],
+        ).fetchall()
+        found = dict(rows)
+        return {g: found.get(g, 0) for g in groups}
+
+    def previous_run(self, run_id: int) -> int | None:
+        """The run of the same data view that was made last before this one and stored
+        components.
+
+        "Before" goes by the time a run started, not by its number. An old run that chd import
+        gave a new number has a higher number than the runs made after it. Runs that started
+        at the same time go by their number.
+        """
+        row = self.con.execute(
+            "SELECT p.run_id FROM runs p JOIN runs r ON r.run_id = ? AND p.data_view_id = r.data_view_id"
+            " WHERE (p.started_at < r.started_at"
+            " OR (p.started_at IS NOT DISTINCT FROM r.started_at AND p.run_id < r.run_id))"
+            " AND EXISTS (SELECT 1 FROM components c WHERE c.run_id = p.run_id)"
+            " ORDER BY p.started_at DESC, p.run_id DESC LIMIT 1",
+            [run_id],
+        ).fetchone()
+        return row[0] if row else None

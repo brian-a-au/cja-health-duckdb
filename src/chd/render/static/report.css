@@ -1,0 +1,490 @@
+:root {
+  color-scheme: light;
+  --bg: #f9f9f7;
+  --surface: #fcfcfb;
+  --surface-2: #f0efec;
+  --border: rgba(11, 11, 11, 0.10);
+  --text: #0b0b0b;
+  --text-2: #52514e;
+  --muted: #6d6c67;
+  --axis: #898781;
+  --accent: #2a78d6;
+  --accent-text: #1f63b8;
+  --band: rgba(42, 120, 214, 0.10);
+  --expected: #898781;
+  --grid: #e1e0d9;
+  --baseline: #c3c2b7;
+  --shade: 42, 120, 214;
+  --flag: #ec835a;
+  --flag-wash: rgba(236, 131, 90, 0.14);
+  --zero: #d03b3b;
+  --zero-wash: rgba(208, 59, 59, 0.10);
+  --good: #0ca30c;
+  --good-wash: rgba(12, 163, 12, 0.10);
+  --focus: #2a78d6;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0d0d0d;
+    --surface: #1a1a19;
+    --surface-2: #232321;
+    --border: rgba(255, 255, 255, 0.10);
+    --text: #f0efec;
+    --text-2: #c3c2b7;
+    --muted: #a3a29a;
+    --axis: #898781;
+    --accent: #3987e5;
+    --accent-text: #79acef;
+    --band: rgba(57, 135, 229, 0.16);
+    --expected: #898781;
+    --grid: #2c2c2a;
+    --baseline: #383835;
+    --shade: 57, 135, 229;
+    --flag: #ec835a;
+    --flag-wash: rgba(236, 131, 90, 0.16);
+    --zero: #d03b3b;
+    --zero-wash: rgba(208, 59, 59, 0.18);
+    --good: #0ca30c;
+    --good-wash: rgba(12, 163, 12, 0.16);
+    --focus: #3987e5;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d0d0d;
+  --surface: #1a1a19;
+  --surface-2: #232321;
+  --border: rgba(255, 255, 255, 0.10);
+  --text: #f0efec;
+  --text-2: #c3c2b7;
+  --muted: #a3a29a;
+  --axis: #898781;
+  --accent: #3987e5;
+  --accent-text: #79acef;
+  --band: rgba(57, 135, 229, 0.16);
+  --expected: #898781;
+  --grid: #2c2c2a;
+  --baseline: #383835;
+  --shade: 57, 135, 229;
+  --flag: #ec835a;
+  --flag-wash: rgba(236, 131, 90, 0.16);
+  --zero: #d03b3b;
+  --zero-wash: rgba(208, 59, 59, 0.18);
+  --good: #0ca30c;
+  --good-wash: rgba(12, 163, 12, 0.16);
+  --focus: #3987e5;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 var(--font);
+  max-width: 1200px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+h1 { font-size: 1.4rem; margin: 0 0 8px; }
+h2 { font-size: 1.1rem; margin: 24px 0 8px; }
+h3 { font-size: 1rem; margin: 20px 0 6px; }
+code { font-family: var(--mono); font-size: 0.9em; }
+.muted { color: var(--muted); }
+.hint { color: var(--text-2); font-size: 0.9rem; margin: 4px 0 12px; }
+.note {
+  background: var(--surface-2);
+  border-left: 3px solid var(--accent);
+  padding: 8px 12px;
+  margin: 8px 0;
+  font-size: 0.92rem;
+}
+
+.page-head { margin-bottom: 12px; }
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 6px 20px;
+  margin: 0;
+}
+.facts div { min-width: 0; }
+.facts dt { font-size: 0.8rem; color: var(--muted); }
+.facts dd { margin: 0; }
+
+.status-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 16px 12px;
+  margin: 16px 0;
+}
+.status-section:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.status-section h2 { margin-top: 12px; }
+.issues { padding-left: 20px; margin: 0; }
+.issue { margin: 8px 0; }
+.issue-heading { margin: 0; font-weight: 600; }
+.issue-items { margin: 4px 0; padding-left: 20px; font-size: 0.9rem; color: var(--text-2); }
+.change-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 16px 0 0;
+}
+/* The slider is a number line. The part that gets flagged is orange, and the orange is stronger
+   further from zero. The page sets --pos (where the handle is, from the left) and --strength (how
+   much orange the handle has, the same as the line under it). */
+.change-alert input[type="range"] {
+  --pos: 78%;
+  --strength: 38%;
+  --range-line: linear-gradient(to right, transparent var(--pos), var(--grid) var(--pos)),
+    linear-gradient(to right, var(--flag), color-mix(in srgb, var(--flag) 20%, var(--surface)));
+  --range-handle: color-mix(in srgb, var(--flag) var(--strength), var(--surface));
+  flex: 1 1 160px; max-width: 320px; height: 22px; margin: 0;
+  -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer;
+}
+.change-alert input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--range-line); }
+.change-alert input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--range-line); }
+.change-alert input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: var(--range-handle); border: 2px solid var(--text-2); }
+.change-alert input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--range-handle); border: 2px solid var(--text-2); }
+/* The spike slider flags the part right of the handle, and its orange is strongest at the right. */
+.change-alert input#spike-alert {
+  --range-line: linear-gradient(to right, var(--grid) var(--pos), transparent var(--pos)),
+    linear-gradient(to right, color-mix(in srgb, var(--flag) 20%, var(--surface)), var(--flag));
+}
+.change-alert input[type="range"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.change-alert output { font-weight: 600; min-width: 3.5em; }
+/* The two sliders line up in a grid: label, slider, value, then the words after the value. On a
+   narrow window the label and the words take their own rows. The four columns need about 690 px,
+   so the change comes at 720 px. */
+.sliders { flex-basis: 100%; display: grid; grid-template-columns: max-content minmax(160px, 320px) 4em max-content; align-items: center; gap: 6px 12px; }
+.sliders input[type="range"] { max-width: none; width: 100%; }
+@media (max-width: 720px) {
+  .sliders { grid-template-columns: 1fr auto; gap: 2px 12px; }
+  .sliders label, .sliders span { grid-column: 1 / -1; }
+  .sliders span { margin-bottom: 8px; color: var(--text-2); }
+}
+.change-alert .hint { flex-basis: 100%; margin: 0; }
+.change-alert-result { flex-basis: 100%; margin: 4px 0 0; font-weight: 600; }
+.change-alert-result + .change-alert-result { margin-top: 0; }
+.change-alert .rule { flex-basis: 100%; }
+.rule ul { margin: 4px 0 0; padding-left: 20px; font-size: 0.9rem; color: var(--text-2); }
+.unused-badge { margin-left: 6px; font-size: 0.8rem; }
+.warning {
+  border-left: 4px solid var(--flag);
+  background: var(--flag-wash);
+  border-radius: 4px;
+  padding: 8px 12px;
+  margin: 8px 0 12px;
+}
+.warning .badge { margin-right: 6px; }
+.warning-cause { margin: 4px 0 0; font-size: 0.9rem; color: var(--text-2); }
+details summary { cursor: pointer; color: var(--text-2); font-size: 0.9rem; }
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-top: 16px;
+}
+.tabs button {
+  font: inherit;
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  color: var(--text-2);
+  padding: 8px 10px;
+  cursor: pointer;
+}
+.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+button:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible,
+input[type="search"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.controls { display: flex; flex-wrap: wrap; gap: 12px 20px; margin: 16px 0 4px; }
+label { display: flex; flex-direction: column; gap: 2px; font-size: 0.85rem; color: var(--text-2); min-width: 0; }
+select, button, textarea, input[type="search"] {
+  font: inherit;
+  font-size: 0.95rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  max-width: 100%;
+}
+button { cursor: pointer; }
+textarea { width: 100%; font-family: var(--mono); font-size: 0.85rem; }
+
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin: 16px 0; }
+@media (max-width: 400px) { .charts { grid-template-columns: 1fr; } }
+.chart-card {
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  min-width: 0;
+}
+.chart-card.wide { margin-top: 16px; }
+.chart-card figcaption { font-size: 0.85rem; color: var(--text-2); margin-bottom: 4px; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+.chart .axis, .calendar-svg .axis { fill: var(--muted); font-size: 11px; font-family: var(--font); font-variant-numeric: tabular-nums; }
+.chart .grid { stroke: var(--grid); stroke-width: 1; }
+.chart .base { stroke: var(--baseline); stroke-width: 1; }
+.band { fill: var(--band); stroke: none; }
+.actual { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.expected { fill: none; stroke: var(--expected); stroke-width: 1; stroke-linejoin: round; }
+.mark-low, .mark-high { fill: var(--flag); stroke: var(--surface); stroke-width: 2; paint-order: stroke; }
+.cross { stroke: var(--baseline); stroke-width: 1; }
+.dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+/* The chosen day: a thin line behind the data and a dot on the value. Its weekday average is a
+   short bar in ink, with a ring in the surface color. */
+.chosen { stroke: var(--axis); stroke-width: 1; }
+.chosen-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.average { stroke: var(--text-2); stroke-width: 2; stroke-linecap: round; }
+.average-ring { stroke: var(--surface); stroke-width: 6; stroke-linecap: round; }
+.chart-readout { min-height: 1.5em; font-size: 0.85rem; color: var(--text-2); margin-top: 4px; }
+.legend { font-size: 0.8rem; color: var(--text-2); margin-top: 6px; }
+.legend-row { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 4px; padding: 0; list-style: none; }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.legend svg { flex: none; overflow: visible; width: 18px; height: 12px; }
+.legend svg.key-mark { width: 12px; }
+/* The chosen week on a chart, behind the data. */
+.week-band { fill: var(--text); opacity: 0.07; }
+.week-flags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.spark-week { fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+#week:disabled { opacity: 1; color: var(--text); cursor: default; }
+/* On the chart a mark has a ring in the surface color. The key needs no ring. */
+.legend .mark-high, .legend .mark-low { stroke: none; }
+.chart-empty { color: var(--muted); font-size: 0.9rem; padding: 24px 0; text-align: center; }
+
+/* Table headings stay in view while you scroll. A table that fits is part of the page, and its
+   headings stick to the top of the window. The page script gives a table that does not fit the
+   class "scrolls": it scrolls sideways in its own box, so a long one also scrolls up and down
+   in that box, with its headings at the top of the box. The page never scrolls sideways. */
+.table-wrap { overflow: visible; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.table-wrap.scrolls { overflow: auto; max-height: 75vh; }
+thead th { position: sticky; top: 0; z-index: 1; box-shadow: inset 0 -1px 0 var(--grid); }
+.table-wrap thead th:first-child { border-top-left-radius: 7px; }
+.table-wrap thead th:last-child { border-top-right-radius: 7px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { font-weight: 600; color: var(--text-2); background: var(--surface-2); font-size: 0.8rem; vertical-align: bottom; }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tfoot td { font-weight: 600; background: var(--surface-2); }
+.arrow { color: var(--text-2); }
+.group-title { display: flex; align-items: baseline; gap: 8px; scroll-margin-top: 8px; }
+/* Links to each group of the Components Summary. */
+.jump { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 16px 0 0; font-size: 0.85rem; }
+.jump-label { color: var(--text-2); }
+.jump ul { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.jump a { display: inline-block; padding: 2px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); text-decoration: none; }
+.jump a:hover { background: var(--surface-2); }
+.jump-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.back-top { margin: 4px 0 0; text-align: right; font-size: 0.85rem; }
+.back-top a { color: var(--accent-text); }
+
+/* ---- sections the reader can fold ---- */
+.fold > summary { list-style: none; display: flex; align-items: center; gap: 10px; color: var(--text); font-size: inherit; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 2px 4px 2px; border-right: 2px solid var(--text-2); border-bottom: 2px solid var(--text-2); transform: rotate(45deg); }
+.fold:not([open]) > summary::before { margin-bottom: 0; transform: rotate(-45deg); }
+.fold > summary:hover::before { border-color: var(--text); }
+.fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.fold > summary { margin: 24px 0 8px; }
+.fold > summary h2 { margin: 0; }
+.calendar-card > summary { margin: 12px 0 8px; }
+.fold.calendar-card:not([open]) { padding-bottom: 4px; }
+.group-count { font-size: 0.85rem; font-weight: 400; color: var(--muted); white-space: nowrap; }
+.group-title { flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
+.empty { color: var(--muted); font-size: 0.9rem; margin: 4px 0 12px; }
+.copy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 8px 0 12px; }
+.copy-fallback { margin-top: 12px; }
+.page-foot { margin-top: 32px; font-size: 0.8rem; }
+
+@media (max-width: 520px) {
+  body { padding: 12px 16px; font-size: 14px; }
+  th, td { padding: 5px 6px; }
+  .hide-narrow { display: none; }
+}
+
+/* Tables keep readable columns; a wide table scrolls inside its own box, not the page. */
+th, td { overflow-wrap: normal; word-break: normal; }
+th.num { min-width: 6.5rem; white-space: normal; }
+th.num.days { min-width: 4rem; }
+.since-new { font-weight: 600; }
+td.name { min-width: 9rem; max-width: 22rem; overflow-wrap: anywhere; }
+td.id, td.id code { white-space: nowrap; overflow-wrap: normal; }
+
+/* ---- status badges: icon + label, the color sits on the icon, text stays in ink ---- */
+.badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 1px 8px 1px 6px; border-radius: 999px;
+  font-size: 0.78rem; font-weight: 600; line-height: 1.5; white-space: nowrap;
+  color: var(--text); background: var(--surface-2);
+}
+.badge .icon { font-size: 0.8em; line-height: 1; }
+.badge-flag { background: var(--flag-wash); }
+.badge-flag .icon { color: var(--flag); }
+.badge-zero { background: var(--zero-wash); }
+.badge-zero .icon { color: var(--zero); }
+.badge-good { background: var(--good-wash); }
+.badge-good .icon { color: var(--good); }
+td.name .badge { margin-left: 8px; }
+.status-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* With no problems, the status box is one line: the heading, a badge and a sentence. */
+.status-ok { padding: 10px 16px; }
+.status-ok .status-line { margin: 0; }
+.status-ok h2 { margin: 0; font-size: 1rem; }
+
+/* ---- summary tiles ---- */
+.tiles {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px; margin: 16px 0;
+}
+.tile {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 12px 14px; text-align: left; font: inherit; color: var(--text); min-width: 0;
+}
+button.tile { cursor: pointer; }
+button.tile:hover { background: var(--surface-2); }
+.tile-label { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--text-2); }
+.tile-label .icon { font-size: 0.8em; }
+.tile-value { font-size: 1.9rem; font-weight: 600; line-height: 1.2; }
+.tile-note { font-size: 0.78rem; color: var(--muted); }
+.tile-new { font-size: 0.78rem; font-weight: 600; color: var(--text-2); }
+.tile-flag .icon { color: var(--flag); }
+.tile-zero .icon { color: var(--zero); }
+.tile-good .icon { color: var(--good); }
+.tile-plain .icon { color: var(--accent); }
+
+/* ---- sortable headers ---- */
+th .sort {
+  all: unset; box-sizing: border-box; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+}
+th.num .sort { justify-content: flex-end; }
+th .sort:hover { color: var(--text); }
+th .sort:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+th .sort-mark { font-size: 0.7rem; color: var(--axis); min-width: 0.8em; }
+th[aria-sort="ascending"] .sort-mark, th[aria-sort="descending"] .sort-mark { color: var(--text); }
+.sort-note { font-size: 0.8rem; color: var(--muted); margin: 4px 0 0; }
+.sort-note button { font-size: 0.8rem; padding: 1px 8px; margin-left: 6px; }
+
+/* ---- deviation bar beside a percent change: center line, length = size of the change ---- */
+.dev { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; }
+/* The same width for every percent, so the bars line up in a column. */
+.dev > span:last-child { min-width: 4.6em; text-align: right; }
+.devbar { position: relative; width: 56px; height: 8px; flex: none; }
+.devbar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--axis); }
+.devbar .zone { position: absolute; top: 0; height: 8px; background: var(--grid); }
+.devbar .fill { position: absolute; top: 0; height: 8px; background: var(--axis); }
+.devbar .fill.over { background: var(--flag); }
+.devbar .fill.neg { border-radius: 4px 0 0 4px; }
+.devbar .fill.pos { border-radius: 0 4px 4px 0; }
+/* The slider's percent on each side: as tall as the bar, shorter than the center line. */
+.devbar .tick { position: absolute; top: 0; height: 8px; width: 1px; margin-left: -0.5px; background: var(--axis); }
+
+
+/* ---- alerts groups and filter ---- */
+.alert-group { margin: 16px 0 24px; }
+.alert-group > summary { font-weight: 600; font-size: 1rem; color: var(--text); margin-bottom: 8px; }
+.check { flex-direction: row; align-items: center; gap: 6px; align-self: flex-end; padding-bottom: 6px; }
+.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+
+@media (max-width: 520px) {
+  .tiles { gap: 8px; }
+  .tile { padding: 10px 12px; }
+  .tile-value { font-size: 1.5rem; }
+}
+
+/* ---- alerts by day: a calendar of the last 13 weeks ---- */
+/* One hue from light to dark for the number of alerts. An empty day is a quiet square, and a
+   day without data is only an outline. */
+.calendar-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 4px 16px 12px; margin: 16px 0; }
+.calendar-card h2 { margin-top: 12px; }
+.calendar-main { display: flex; flex-wrap: wrap; gap: 8px 32px; align-items: flex-start; }
+.calendar-left { flex: 0 1 420px; min-width: 0; }
+.calendar-right { flex: 1 1 260px; min-width: 0; }
+.calendar-grid { max-width: 100%; overflow: hidden; }
+.calendar-top .table-wrap { max-width: 640px; }
+.calendar-svg { display: block; max-width: 100%; height: auto; }
+.cal-cell { cursor: pointer; }
+.cal-cell.l0, .calendar-legend .l0 { fill: var(--surface-2); background: var(--surface-2); }
+.cal-cell.l1, .calendar-legend .l1 { fill: rgba(var(--shade), 0.28); background: rgba(var(--shade), 0.28); }
+.cal-cell.l2, .calendar-legend .l2 { fill: rgba(var(--shade), 0.50); background: rgba(var(--shade), 0.50); }
+.cal-cell.l3, .calendar-legend .l3 { fill: rgba(var(--shade), 0.74); background: rgba(var(--shade), 0.74); }
+.cal-cell.l4, .calendar-legend .l4 { fill: rgba(var(--shade), 1); background: rgba(var(--shade), 1); }
+/* pointer-events: a shape without a fill else takes a click only on its outline. */
+.cal-cell.missing { fill: none; stroke: var(--grid); stroke-width: 1; pointer-events: all; }
+.cal-ring { fill: none; stroke: var(--text); stroke-width: 2; pointer-events: none; }
+.cal-week { fill: none; stroke: var(--accent); stroke-width: 1.5; pointer-events: none; }
+.calendar-svg:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 4px; }
+.calendar-legend { display: flex; align-items: center; gap: 3px; font-size: 0.8rem; color: var(--text-2); margin: 8px 0 0; }
+.calendar-legend span:first-child { margin-right: 4px; }
+.calendar-legend span:last-child { margin-left: 4px; }
+.calendar-legend .swatch { width: 12px; height: 12px; border-radius: 3px; }
+.calendar-readout { font-weight: 600; color: var(--text); margin-top: 0; }
+.calendar-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 20px; }
+.calendar-list-title { margin: 4px 0; font-size: 0.85rem; color: var(--text-2); }
+.calendar-list ul { list-style: none; margin: 0 0 8px; padding: 0; }
+.calendar-list li { margin: 2px 0; }
+button.link { all: unset; box-sizing: border-box; cursor: pointer; color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; font-size: 0.9rem; }
+button.link:hover { color: var(--text); }
+button.link.nowrap, .nowrap { white-space: nowrap; }
+button.link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.calendar-top h3 { margin-top: 16px; }
+
+/* ---- 13-week trend lines in the tables ---- */
+.table-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 20px; margin: 24px 0 0; }
+.table-tools .hint { flex: 1 1 280px; margin: 0 0 6px; }
+input[type="search"] { min-width: 15rem; }
+th.spark-col, td.spark-col { width: 96px; padding-top: 4px; padding-bottom: 4px; }
+td.spark-col { vertical-align: middle; }
+button.spark { all: unset; box-sizing: border-box; display: block; cursor: pointer; border-radius: 4px; padding: 1px; line-height: 0; }
+button.spark:hover { background: var(--surface-2); }
+button.spark:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.spark-line { fill: none; stroke: var(--axis); stroke-width: 1.25; stroke-linejoin: round; stroke-linecap: round; }
+.spark-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; }
+@media (max-width: 520px) { input[type="search"] { min-width: 0; width: 100%; } }
+
+/* ---- earlier runs: one bar per run for all its alerts ---- */
+.history, .declines { margin-top: 32px; }
+.week-bar { fill: var(--axis); }
+.runbar { position: relative; width: 56px; height: 8px; flex: none; background: var(--surface-2); border-radius: 4px; }
+.runbar span { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(var(--shade), 0.85); border-radius: 4px; }
+.this-run { font-weight: 600; }
+
+/* ---- light / dark toggle ---- */
+.head-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 8px; }
+.head-row h1 { margin: 0; }
+.theme-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; padding: 2px; background: var(--surface); }
+.theme-toggle button { border: 0; background: none; border-radius: 6px; padding: 4px 12px; font-size: 0.85rem; color: var(--text-2); }
+.theme-toggle button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.theme-toggle button:hover { color: var(--text); }
+
+/* ---- chart pickers: an optional type filter beside the component list ---- */
+.picker-row { display: flex; gap: 8px; align-items: flex-end; }
+.picker-main { flex: 1 1 auto; }
+.picker-main select { width: 100%; }
+/* The type list is as wide as its longest group name. Cap it, so the component list keeps
+   most of the row on a phone. */
+.picker-type { flex: 0 1 auto; min-width: 0; max-width: 40%; }
+.picker-type select { width: 100%; }
+
+/* ---- data view events: one line for many alerts of the same kind, with the rows folded ---- */
+.data_view-event { margin: 8px 0 12px; padding: 10px 14px; border: 1px solid var(--border); border-left: 4px solid var(--flag); border-radius: 8px; background: var(--surface); }
+.event-line { margin: 0 0 6px; font-weight: 600; }
+.event-rows > summary { margin-bottom: 8px; }
+.event-note { margin-top: 0; }

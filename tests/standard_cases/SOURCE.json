@@ -1,0 +1,19 @@
+{
+  "spec": "adobe-credentials/v1",
+  "commit": "d9a4540828760c72381b0705ed6210cc4c605788",
+  "files": {
+    "config-check.json": "ea95ff58107cc5bb0111c822b92abda262033a6b4015f5b35f2fcf595424b0bf",
+    "fixtures.json": "3893a589c40de30d7c310bb9fc6116719df26208b730be547ee5684160887caf",
+    "lookup-order.json": "fd11885b81842e348f91b9876331c704bd8462daf070ccd405f31f955bace833",
+    "masking.json": "98e2be31c74dc765d491e47895b948b577d7896e637d9bbd671bfaa5c08a601d",
+    "partial-sources.json": "d79a64209fb305416e8036ee39ad03b066b0245643aeb46dcdc222e1555d282f",
+    "permissions.json": "f06bdbf9c6a68f6b046ac8d457da78ebec1d9c60ff637ce59203f79ee7b0dd46",
+    "profile-names.json": "4d5dae39fbfb752dabc1be2d389396fb98a63019138f52a9c7ddc036ff10504b",
+    "sign-in-codes.json": "d83ddc18339ae4e03aecd31a86fcf7c01686f24e4fa57e3cef1f8ea300438241",
+    "variable-forms.json": "8de5b4c886687276bb73419806d773a12aab4e84c12e5daddf3761fd71b0b685",
+    "config-check-v1.schema.json": "b64704c3e72892d037f27358b6466ce654b92960f2a1df07791e6f09d3097f42",
+    "known-differences-v1.schema.json": "e06cd210b14be37f6762a458d2d8dc33428c65f5b2ce333b7c7a6173d34aedf4",
+    "live-test-v1.schema.json": "078976ff57ce902f63989a8e1fae117c84c4f05e8b3eb0581a55b47c4073f874",
+    "codes-v1.json": "23b3bab69bd85ec08d1f5a6a3a4faf261bfac19ff5ecd29c9b6d307ee4626496"
+  }
+}

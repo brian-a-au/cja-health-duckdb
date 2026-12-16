@@ -1,0 +1,487 @@
+{
+ "_note": "Synthetic. Field shapes follow the spike of 2026-12-15. IDs and names are made up.",
+ "dimensions": [
+  {
+   "id": "variables/daterangeday",
+   "name": "Day",
+   "type": "time",
+   "sourceFieldType": "standard",
+   "dataSetType": "event",
+   "hidden": false,
+   "hasData": true,
+   "segmentable": true,
+   "fromGlobalLookup": false,
+   "noValueOptionsSetting": {},
+   "description": "",
+   "fieldDefinition": [
+    {
+     "func": "raw-field",
+     "id": "daterangeday"
+    }
+   ]
+  },
+  {
+   "id": "variables/daterangehour",
+   "name": "Hour",
+   "type": "time",
+   "sourceFieldType": "standard",
+   "dataSetType": "event",
+   "hidden": false,
+   "hasData": true,
+   "segmentable": true,
+   "fromGlobalLookup": false,
+   "noValueOptionsSetting": {},
+   "description": "",
+   "fieldDefinition": [
+    {
+     "func": "raw-field",
+     "id": "daterangehour"
+    }
+   ]
+  },
+  {
+   "id": "variables/timepartdayofweek",
+   "name": "Day of Week",
+   "type": "ordered-enum",
+   "sourceFieldType": "standard",
+   "dataSetType": "event",
+   "hidden": false,
+   "hasData": true,
+   "segmentable": true,
+   "fromGlobalLookup": false,
+   "noValueOptionsSetting": {},
+   "description": "",
+   "fieldDefinition": [
+    {
+     "func": "raw-field",
+     "id": "timepartdayofweek"
+    }
+   ]
+  },
+  {
+   "id": "variables/sessiontype",
+   "name": "Session Type",
+   "type": "string",
+   "sourceFieldType": "standard",
+   "dataSetType": "event",
+   "hidden": false,
+   "hasData": true,
+   "segmentable": true,
+   "fromGlobalLookup": false,
+   "noValueOptionsSetting": {},
+   "description": "",
+   "fieldDefinition": [
+    {
+     "func": "raw-field",
+     "id": "sessiontype"
+    }
+   ]
+  },
+  {
+   "id": "variables/web.webPageDetails.name",
+   "name": "Page Name",
+   "type": "string",
+   "sourceFieldType": "custom",
+   "sourceFieldId": "web.webPageDetails.name",
+   "sourceFieldName": "name",
+   "schemaPath": "web.webPageDetails.name",
+   "schemaType": "string",
+   "dataSetIds": [
+    "ds_web"
+   ],
+   "dataSetType": "event",
+   "hidden": false,
+   "hideFromReporting": false,
+   "hasData": true,
+   "segmentable": true,
+   "multiValued": false,
+   "fromGlobalLookup": false,
+   "storageId": "s_web.webPageDetails.name",
+   "tableName": "t_web.webPageDetails.name",
+   "noValueOptionsSetting": {},
+   "persistenceSetting": {},
+   "includeExcludeSetting": {},
+   "description": "",
+   "fieldDefinition": [
+    {
+     "func": "raw-field",
+     "id": "web.webPageDetails.name"
+    }
+   ]
+  },
+  {
+   "id": "variables/marketing.trackingCode",
+   "name": "Tracking Code",
+   "type": "string",
+   "sourceFieldType": "custom",
+   "sourceFieldId": "marketing.trackingCode",
+   "sourceFieldName": "trackingCode",
+   "schemaPath": "marketing.trackingCode",
+   "schemaType": "string",
+   "dataSetIds": [
+    "ds_web"
+   ],
+   "dataSetType": "event",
+   "hidden": false,
+   "hideFromReporting": false,
+   "hasData": true,
+   "segmentable": true,
+   "multiValued": false,
+   "fromGlobalLookup": false,
+   "storageId": "s_marketing.trackingCode",
+   "tableName": "t_marketing.trackingCode",
+   "noValueOptionsSetting": {},
+   "persistenceSetting": {},
+   "includeExcludeSetting": {},
+   "description": "",
+   "fieldDefinition": [
+    {
+     "func": "raw-field",
+     "id": "marketing.trackingCode"
+    }
+   ]
+  },
+  {
+   "id": "variables/_acme.searchTerm",
+   "name": "Search Term",
+   "type": "string",
+   "sourceFieldType": "custom",
+   "sourceFieldId": "_acme.searchTerm",
+   "sourceFieldName": "searchTerm",
+   "schemaPath": "_acme.searchTerm",
+   "schemaType": "string",
+   "dataSetIds": [
+    "ds_web",
+    "ds_app"
+   ],
+   "dataSetType": "event",
+   "hidden": false,
+   "hideFromReporting": false,
+   "hasData": true,
+   "segmentable": true,
+   "multiValued": false,
+   "fromGlobalLookup": false,
+   "storageId": "s__acme.searchTerm",
+   "tableName": "t__acme.searchTerm",
+   "noValueOptionsSetting": {},
+   "persistenceSetting": {},
+   "includeExcludeSetting": {},
+   "description": "",
+   "fieldDefinition": [
+    {
+     "func": "raw-field",
+     "id": "_acme.searchTerm"
+    }
+   ]
+  },
+  {
+   "id": "variables/_acme.app.screen",
+   "name": "App Screen",
+   "type": "string",
+   "sourceFieldType": "custom",
+   "sourceFieldId": "_acme.app.screen",
+   "sourceFieldName": "screen",
+   "schemaPath": "_acme.app.screen",
+   "schemaType": "string",
+   "dataSetIds": [
+    "ds_app"
+   ],
+   "dataSetType": "event",
+   "hidden": false,
+   "hideFromReporting": true,
+   "hasData": true,
+   "segmentable": true,
+   "multiValued": false,
+   "fromGlobalLookup": false,
+   "storageId": "s__acme.app.screen",
+   "tableName": "t__acme.app.screen",
+   "noValueOptionsSetting": {},
+   "persistenceSetting": {},
+   "includeExcludeSetting": {},
+   "description": "",
+   "fieldDefinition": [
+    {
+     "func": "raw-field",
+     "id": "_acme.app.screen"
+    }
+   ]
+  },
+  {
+   "id": "variables/_acme.loyalty.tier",
+   "name": "Loyalty Tier",
+   "type": "string",
+   "sourceFieldType": "custom",
+   "sourceFieldId": "_acme.loyalty.tier",
+   "sourceFieldName": "tier",
+   "schemaPath": "_acme.loyalty.tier",
+   "schemaType": "string",
+   "dataSetIds": [
+    "ds_crm"
+   ],
+   "dataSetType": "profile",
+   "hidden": false,
+   "hideFromReporting": false,
+   "hasData": true,
+   "segmentable": true,
+   "multiValued": false,
+   "fromGlobalLookup": false,
+   "storageId": "s__acme.loyalty.tier",
+   "tableName": "t__acme.loyalty.tier",
+   "noValueOptionsSetting": {},
+   "persistenceSetting": {},
+   "includeExcludeSetting": {},
+   "description": "",
+   "fieldDefinition": [
+    {
+     "func": "raw-field",
+     "id": "_acme.loyalty.tier"
+    }
+   ]
+  },
+  {
+   "id": "variables/_acme.product.category",
+   "name": "Product Category",
+   "type": "string",
+   "sourceFieldType": "custom",
+   "sourceFieldId": "_acme.product.category",
+   "sourceFieldName": "category",
+   "schemaPath": "_acme.product.category",
+   "schemaType": "string",
+   "dataSetIds": [
+    "ds_products"
+   ],
+   "dataSetType": "lookup",
+   "hidden": false,
+   "hideFromReporting": false,
+   "hasData": true,
+   "segmentable": true,
+   "multiValued": false,
+   "fromGlobalLookup": false,
+   "storageId": "s__acme.product.category",
+   "tableName": "t__acme.product.category",
+   "noValueOptionsSetting": {},
+   "persistenceSetting": {},
+   "includeExcludeSetting": {},
+   "description": "",
+   "fieldDefinition": [
+    {
+     "func": "raw-field",
+     "id": "_acme.product.category"
+    }
+   ]
+  },
+  {
+   "id": "variables/_acme.region",
+   "name": "Region",
+   "type": "string",
+   "sourceFieldType": "custom",
+   "sourceFieldId": "_acme.region",
+   "schemaPath": "_acme.region",
+   "schemaType": "string",
+   "dataSetIds": [
+    "ds_sales"
+   ],
+   "hidden": false,
+   "hasData": true
+  },
+  {
+   "id": "variables/derived_channel",
+   "name": "Channel Group",
+   "type": "string",
+   "sourceFieldType": "derived",
+   "schemaPath": "derived_channel",
+   "schemaType": "string",
+   "dataSetIds": [
+    "ds_web"
+   ],
+   "hidden": false,
+   "hasData": true,
+   "fieldDefinition": [
+    {
+     "func": "match",
+     "field": "marketing.trackingCode"
+    }
+   ]
+  }
+ ],
+ "metrics": [
+  {
+   "id": "metrics/occurrences",
+   "name": "Events",
+   "type": "int",
+   "sourceFieldType": "standard",
+   "dataSetType": "event",
+   "hidden": false,
+   "hasData": true,
+   "segmentable": true,
+   "fromGlobalLookup": false,
+   "description": ""
+  },
+  {
+   "id": "metrics/visits",
+   "name": "Sessions",
+   "type": "int",
+   "sourceFieldType": "standard",
+   "dataSetType": "event",
+   "hidden": false,
+   "hasData": true,
+   "segmentable": true,
+   "fromGlobalLookup": false,
+   "description": "",
+   "fieldDefinition": [
+    {
+     "func": "x"
+    }
+   ]
+  },
+  {
+   "id": "metrics/commerce.order.priceTotal",
+   "name": "Revenue",
+   "type": "decimal",
+   "sourceFieldType": "custom",
+   "sourceFieldId": "commerce.order.priceTotal",
+   "sourceFieldName": "priceTotal",
+   "schemaPath": "commerce.order.priceTotal",
+   "schemaType": "double",
+   "dataSetIds": [
+    "ds_web"
+   ],
+   "dataSetType": "event",
+   "hidden": false,
+   "hasData": true,
+   "segmentable": true,
+   "multiValued": false,
+   "fromGlobalLookup": false,
+   "includeExcludeSetting": {},
+   "description": "",
+   "fieldDefinition": [
+    {
+     "func": "raw-field",
+     "id": "commerce.order.priceTotal"
+    }
+   ]
+  },
+  {
+   "id": "metrics/commerce.purchases.value",
+   "name": "Orders",
+   "type": "int",
+   "sourceFieldType": "custom",
+   "sourceFieldId": "commerce.purchases.value",
+   "sourceFieldName": "value",
+   "schemaPath": "commerce.purchases.value",
+   "schemaType": "integer",
+   "dataSetIds": [
+    "ds_web"
+   ],
+   "dataSetType": "event",
+   "hidden": false,
+   "hasData": true,
+   "segmentable": true,
+   "multiValued": false,
+   "fromGlobalLookup": false,
+   "includeExcludeSetting": {},
+   "description": "",
+   "fieldDefinition": [
+    {
+     "func": "raw-field",
+     "id": "commerce.purchases.value"
+    }
+   ]
+  },
+  {
+   "id": "metrics/_acme.loyalty.points",
+   "name": "Loyalty Points",
+   "type": "int",
+   "sourceFieldType": "custom",
+   "sourceFieldId": "_acme.loyalty.points",
+   "sourceFieldName": "points",
+   "schemaPath": "_acme.loyalty.points",
+   "schemaType": "integer",
+   "dataSetIds": [
+    "ds_crm"
+   ],
+   "dataSetType": "profile",
+   "hidden": false,
+   "hasData": true,
+   "segmentable": true,
+   "multiValued": false,
+   "fromGlobalLookup": false,
+   "includeExcludeSetting": {},
+   "description": "",
+   "fieldDefinition": [
+    {
+     "func": "raw-field",
+     "id": "_acme.loyalty.points"
+    }
+   ]
+  },
+  {
+   "id": "metrics/_acme.sales.amount",
+   "name": "Store Sales",
+   "type": "decimal",
+   "sourceFieldType": "custom",
+   "sourceFieldId": "_acme.sales.amount",
+   "sourceFieldName": "amount",
+   "schemaPath": "_acme.sales.amount",
+   "schemaType": "double",
+   "dataSetIds": [
+    "ds_sales"
+   ],
+   "dataSetType": "summary",
+   "hidden": false,
+   "hasData": true,
+   "segmentable": true,
+   "multiValued": false,
+   "fromGlobalLookup": false,
+   "includeExcludeSetting": {},
+   "description": "",
+   "fieldDefinition": [
+    {
+     "func": "raw-field",
+     "id": "_acme.sales.amount"
+    }
+   ]
+  }
+ ],
+ "connection": {
+  "id": "dg_x",
+  "name": "Synthetic connection",
+  "dataSets": [
+   {
+    "dataSetId": "ds_web",
+    "name": "Web events",
+    "type": "event"
+   },
+   {
+    "dataSetId": "ds_app",
+    "name": "App events",
+    "type": "event"
+   },
+   {
+    "dataSetId": "ds_crm",
+    "name": "CRM profiles",
+    "type": "profile"
+   },
+   {
+    "dataSetId": "ds_products",
+    "name": "Product catalog",
+    "type": "lookup"
+   },
+   {
+    "dataSetId": "ds_sales",
+    "name": "Daily sales",
+    "type": "summary",
+    "granularity": "day"
+   },
+   {
+    "dataSetId": "ds_adhoc",
+    "name": "Ad hoc upload",
+    "type": "adhoc"
+   },
+   "not an object",
+   {
+    "name": "no id"
+   }
+  ]
+ }
+}
