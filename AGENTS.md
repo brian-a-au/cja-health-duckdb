@@ -6,7 +6,7 @@ This file tells coding agents how to work on this repository. People can read it
 
 `chd` checks the health of a Customer Journey Analytics data view. It reads data from the Customer Journey Analytics API, stores each run in a local DuckDB file, and writes one self-contained HTML report. It is the sibling of aa-health-duckdb, which does the same for Adobe Analytics report suites, and it keeps that tool's design where CJA allows. It is not an Adobe product. The counts must stay correct.
 
-The repository will be public, and the tool will be on PyPI as `cja-health-duckdb`. Version 0.1.0 is not released yet. The command and the Python package are both `chd`. Until version 1.0.0, a minor release may change the database layout or the command options. A patch release holds fixes and additions that break nothing, e.g., a new command. Record each change for users in `CHANGELOG.md`. Do not change the version, tag or publish a release unless the maintainer asks. "Release a new version" in `docs/development.md` gives the steps.
+The repository is public, and the tool is published on PyPI as `cja-health-duckdb`, from version 0.1.0. The command and the Python package are both `chd`. Until version 1.0.0, a minor release may change the database layout or the command options. A patch release holds fixes and additions that break nothing, e.g., a new command. Record each change for users in `CHANGELOG.md`. Do not change the version, tag or publish a release unless the maintainer asks. "Release a new version" in `docs/development.md` gives the steps.
 
 ## Commands
 
