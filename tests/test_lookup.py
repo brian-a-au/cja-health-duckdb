@@ -238,3 +238,32 @@ def test_components_with_an_id_or_name_of_another_type():
         list_components(c, "dv_1", "dimension")
     assert e.value.error_code == "invalid_response"
     assert "the list of dimensions" in e.value.message
+
+
+def test_without_last_page_the_page_count_says_whether_more_pages_follow():
+    pages = [[{"id": f"dv_{i}", "name": f"n{i}"}] for i in range(3)]
+
+    def answer(params):
+        return {"content": pages[params["page"]], "totalPages": 3}
+
+    c = FakeClient(gets={"/data/dataviews": answer})
+    assert len(list_data_views(c)) == 3 and len(c.calls) == 3
+
+
+def test_without_a_page_count_only_a_full_page_can_have_a_next_one():
+    full = [{"id": f"dv_{i}", "name": f"n{i}"} for i in range(1000)]
+    pages = [full, [{"id": "dv_last", "name": "last"}]]
+
+    def answer(params):
+        return {"content": pages[params["page"]], "lastPage": False}
+
+    c = FakeClient(gets={"/data/dataviews": answer})
+    assert len(list_data_views(c)) == 1001 and len(c.calls) == 2
+
+
+def test_an_answer_that_is_a_list_cannot_be_read():
+    from chd.api.client import ApiError
+
+    c = FakeClient(gets={"/data/dataviews": []})
+    with pytest.raises(ApiError):
+        list_data_views(c)

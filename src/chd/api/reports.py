@@ -18,6 +18,28 @@ class MalformedResponse(Exception):
     """A report answer was valid JSON but did not have the parts a report has."""
 
 
+class RefusedAnswer(Exception):
+    """Adobe answered a request of one column with an error for that column, e.g.,
+    unauthorized_dimension. code and message are Adobe's."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _refused(resp: Any) -> None:
+    """Raise RefusedAnswer when the answer names an error for its column."""
+    errors = ((resp.get("columns") if isinstance(resp, dict) else None) or {}).get(
+        "columnErrors"
+    ) or []
+    if errors:
+        e = errors[0]
+        raise RefusedAnswer(
+            _text(e.get("errorCode") or INVALID_RESPONSE), _text(e.get("errorDescription") or "")
+        )
+
+
 @contextmanager
 def _checked() -> Iterator[None]:
     """Raise MalformedResponse for an answer of the wrong shape.
@@ -30,6 +52,16 @@ def _checked() -> Iterator[None]:
         yield
     except (AttributeError, IndexError, KeyError, TypeError, ValueError, ArithmeticError):
         raise MalformedResponse(MALFORMED) from None
+
+
+def _count_or_none(value: Any) -> float | None:
+    """The value as a finite number, or None when it is not one, e.g., null, NaN or text."""
+    if isinstance(value, bool):
+        return None
+    try:
+        return _count(value)
+    except (TypeError, ValueError, ArithmeticError):
+        return None
 
 
 def _count(value: Any) -> float:
@@ -262,6 +294,10 @@ def _places(col_meta: dict, n: int, failed: set[int]) -> dict[int, int]:
     """
     ids = col_meta.get("columnIds")
     if not isinstance(ids, list):
+        if failed:
+            # A refused column is not in the data lists, so the place of each later column is
+            # not known. Reading by place would give a column the value of its neighbour.
+            raise ValueError("a refused column without columnIds")
         return {i: i for i in range(n) if i not in failed}
     place: dict[int, int] = {}
     for j, cid in enumerate(ids):
@@ -297,14 +333,27 @@ def _trend(resp: dict, columns: list[Column]) -> tuple[list[DailyValue], list[Co
     values: list[DailyValue] = []
     # The days on which Adobe sent no value for a column, for each column.
     missing: dict[int, list[date]] = {}
-    for row in resp.get("rows") or []:
+    rows = resp.get("rows") or []
+    if not rows:
+        # A trend of 92 days has a row for each day. An answer without rows checked nothing,
+        # so each column that Adobe did not refuse gets an issue instead of no trace at all.
+        errors.extend(
+            ColumnError(col.component_id, INVALID_RESPONSE, "Adobe sent no daily values.")
+            for i, col in enumerate(columns)
+            if i not in failed
+        )
+    for row in rows:
         day = _parse_day(row)
         data = row.get("data") or []
         for i, col in enumerate(columns):
             if i in failed:
                 continue
             j = place.get(i)
-            if j is None or j >= len(data):
+            number = _count_or_none(data[j]) if j is not None and j < len(data) else None
+            if j is None or number is None:
+                # A missing value, or one that is not a number, e.g., null or NaN for a
+                # calculated metric on a day without visits. Only that day of that column is
+                # lost, not the other columns of the answer.
                 missing.setdefault(i, []).append(day)
                 continue
             anomaly = _at(row.get("dataAnomalyDetected"), j)
@@ -312,7 +361,7 @@ def _trend(resp: dict, columns: list[Column]) -> tuple[list[DailyValue], list[Co
                 DailyValue(
                     col.component_id,
                     day,
-                    _count(data[j]),
+                    number,
                     _number_at(row.get("dataExpected"), j),
                     _number_at(row.get("dataUpperBound"), j),
                     _number_at(row.get("dataLowerBound"), j),
@@ -405,14 +454,20 @@ def parse_instances(
 
 
 def parse_ranked(resp: dict) -> tuple[list[tuple[int, str, float]], int]:
-    """The rows of a top items answer as (rank, item, value), and how many items there are."""
+    """The rows of a top items answer as (rank, item, value), and how many items there are.
+
+    Raises RefusedAnswer when Adobe refused its one column."""
     with _checked():
+        _refused(resp)
         return _ranked(resp)
 
 
 def parse_items(resp: dict) -> list[tuple[str, str, float]]:
-    """The item ID, the value and the count of each row of a ranked answer."""
+    """The item ID, the value and the count of each row of a ranked answer.
+
+    Raises RefusedAnswer when Adobe refused its one column."""
     with _checked():
+        _refused(resp)
         return [
             (_text(r["itemId"]), _text(r["value"]), _count(r["data"][0]))
             for r in resp.get("rows") or []

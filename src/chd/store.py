@@ -107,8 +107,8 @@ def _first(cur: duckdb.DuckDBPyConnection) -> Any:
 def _update_views(con: duckdb.DuckDBPyConnection) -> None:
     """Write the views and the macros when the file holds another version of them, or none.
 
-    Files made by chd 0.1.2 and earlier have no views_version table. It all happens in one
-    transaction, so a failure keeps the old views.
+    A file without the views_version table gets them too. It all happens in one transaction, so
+    a failure keeps the old views.
     """
     has_table = _first(
         con.execute(

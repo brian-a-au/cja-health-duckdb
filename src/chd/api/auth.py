@@ -15,7 +15,7 @@ from typing import Any
 import requests
 
 from chd.config import MASK, Credentials, mask_client_id
-from chd.text import inert
+from chd.text import inert, whole
 
 IMS_TOKEN_URL = "https://ims-na1.adobelogin.com/ims/token/v3"
 # The Customer Journey Analytics API. Every request of the tool after the token goes here.
@@ -139,7 +139,7 @@ class SignIn:
 
 def _json(resp: Any) -> Any:
     try:
-        return resp.json()
+        return whole(resp.json())
     except ValueError:
         return None
 
@@ -177,6 +177,23 @@ def _is_temporary(status: int) -> bool:
     return status == 429 or status >= 500
 
 
+# Adobe's "temporarily unavailable" code. It comes with HTTP 403 from Customer Journey
+# Analytics but clears on a retry. The sign-in check and the client both try it again.
+TEMPORARY_403 = "403025"
+
+
+def _is_temporary_answer(resp: Any) -> bool:
+    """Whether a Customer Journey Analytics answer is temporary: HTTP 429, a 5xx status, or
+    HTTP 403 with the error code 403025."""
+    if _is_temporary(resp.status_code):
+        return True
+    if resp.status_code != 403:
+        return False
+    body = _json(resp)
+    code = body.get("errorCode") or body.get("error_code") if isinstance(body, dict) else None
+    return str(code) == TEMPORARY_403
+
+
 def retry_after(delay: float, headers: Any) -> float:
     """The wait before the next try: delay, or longer when the Retry-After header asks for it.
 
@@ -203,8 +220,13 @@ def _cut_short(wait: Wait | None, attempt: int, resp: Any = None) -> bool:
     return bool((wait or _sleep)(delay))
 
 
-def _tried(send: Callable[[], Any], wait: Wait | None = None) -> Any:
+def _tried(
+    send: Callable[[], Any],
+    wait: Wait | None = None,
+    temporary: Callable[[Any], bool] = lambda resp: _is_temporary(resp.status_code),
+) -> Any:
     """The answer of send(). Tries again while the answer or the network error is temporary.
+    temporary says whether an answer is temporary.
 
     wait(seconds) waits between the tries. When it returns True, e.g., the wait of a stop
     signal that was set, there is no other try. The last answer is returned, or the last
@@ -218,11 +240,7 @@ def _tried(send: Callable[[], Any], wait: Wait | None = None) -> Any:
             if attempt >= SIGN_IN_TRIES or _cut_short(wait, attempt):
                 raise
         else:
-            if (
-                attempt >= SIGN_IN_TRIES
-                or not _is_temporary(resp.status_code)
-                or _cut_short(wait, attempt, resp)
-            ):
+            if attempt >= SIGN_IN_TRIES or not temporary(resp) or _cut_short(wait, attempt, resp):
                 return resp
         attempt += 1
 
@@ -300,11 +318,12 @@ def check_access(session: Any, header: dict, creds: Credentials) -> None:
     resp = _tried(
         lambda: session.get(
             CJA_BASE + ACCESS_PATH, headers=header, params=ACCESS_PARAMS, timeout=TIMEOUT
-        )
+        ),
+        temporary=_is_temporary_answer,
     )
     # CJA answered, so a failure here is product_check_failed or no_product_access. A
     # network error, which is unreachable, is raised by _tried.
-    if _is_temporary(resp.status_code):
+    if _is_temporary_answer(resp):
         raise SignInUnavailable(
             f"Sign-in worked, but Customer Journey Analytics answered HTTP {resp.status_code} "
             f"{SIGN_IN_TRIES} times. This is a problem at Adobe, not with the credential. Wait a "

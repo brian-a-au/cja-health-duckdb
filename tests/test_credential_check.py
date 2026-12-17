@@ -1081,3 +1081,15 @@ def test_load_profile_still_gives_the_credential_of_a_profile():
     _file(str(profile_dir("prod") / "config.json"), A)
     creds = config.load_profile("prod")
     assert _values(creds) == A and creds.source == "profile prod"
+
+
+@not_windows
+def test_the_warning_for_a_file_that_others_can_read_shows_when_the_lookup_stops(capsys):
+    # A partial file stops the lookup. The warning still comes first, on stderr.
+    _file("config.json", {"org_id": A["org_id"]}, 0o644)
+    code = main(["dataviews"], client_factory=lambda creds: _data_views("one"))
+    _out, err = capsys.readouterr()
+    assert code != 0
+    lines = err.splitlines()
+    assert lines[0].startswith("Warning (file_readable_by_others): Other users of this computer")
+    assert len(lines) >= 2

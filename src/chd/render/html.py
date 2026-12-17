@@ -49,6 +49,10 @@ ISSUE_HEADINGS = {
         "No dimensions or metrics were returned for this data view. The API credential's "
         "product profile probably hides them."
     ),
+    "nothing_selected": (
+        "--include or --exclude left out every dimension and metric, so the run checked no "
+        "component."
+    ),
     "anomaly_probe_failed": (
         "Anomaly detection could not be tested, because the test request failed. Anomaly "
         "bands are not shown. Running again may fix this."

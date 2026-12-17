@@ -110,7 +110,7 @@ class AnomalyMethod:
 
     factors holds the width factor of the range for each of SENSITIVITIES, in that order: low
     is 4/3 of normal and high is 2/3 of it. Each number is written as it goes into the SQL, so
-    normal gives the same results as 0.1.8. rule names the factor in use with {times}, which
+    normal gives the same results as aa-health-duckdb. rule names the factor in use with {times}, which
     becomes e.g. "2 times " and nothing for a factor of 1, so that the rule reads "more than the
     width". Adobe's method has none, because Adobe returns its range.
     """
@@ -174,8 +174,9 @@ DEFAULT_ANOMALY_METHOD = "adobe"
 def _factor_sql(key: str) -> str:
     """The width factor of a local method for the chosen sensitivity, as a CASE on $sensitivity.
 
-    The CASE stands where 0.1.8 had the number, e.g., 3 in 3 * 1.4826 * mad(...), and gives
-    the same number for normal. So normal gives the same results as 0.1.8, to the last digit.
+    The CASE stands where aa-health-duckdb has the number, e.g., 3 in 3 * 1.4826 * mad(...), and
+    gives the same number for normal. So normal gives the same results as aa-health-duckdb, to
+    the last digit.
     """
     m = next(m for m in _METHODS if m.key == key)
     whens = " ".join(f"WHEN '{s}' THEN {m.factor(s)}" for s in SENSITIVITIES)
@@ -1091,7 +1092,7 @@ def build_view(
             for r in _rows(
                 store,
                 "SELECT component_id, built_from FROM components WHERE run_id = $run_id "
-                "AND alerts AND len(built_from) > 0 ORDER BY component_id",
+                "AND coalesce(alerts, true) AND len(built_from) > 0 ORDER BY component_id",
                 p,
             )
         },

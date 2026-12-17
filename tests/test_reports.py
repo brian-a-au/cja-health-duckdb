@@ -338,7 +338,6 @@ def test_item_id_fallback_agrees_with_the_dates_adobe_sent():
     "resp",
     [
         [],
-        {"rows": [{"itemId": "1260708", "value": "Aug 8, 2026", "data": [None]}]},
         {"rows": [{"data": [1]}]},
         {"rows": [{"itemId": "x", "value": "garbage", "data": [1]}]},
         {"rows": "text"},
@@ -346,6 +345,11 @@ def test_item_id_fallback_agrees_with_the_dates_adobe_sent():
         {"rows": [{"value": "Aug 8, 2026", "data": [1], "dataExpected": [{"a": 1}]}]},
         {"rows": [{"value": "Aug 8, 2026", "data": [1], "dataUpperBound": ["text"]}]},
         {"columns": {"columnErrors": [{"columnId": "0", "errorCode": {"a": 1}}]}},
+        # A refused column without columnIds: the place of each other value is not known.
+        {
+            "columns": {"columnErrors": [{"columnId": "0", "errorCode": "x"}]},
+            "rows": [{"value": "Aug 8, 2026", "data": [1]}],
+        },
     ],
 )
 def test_parse_trend_names_an_answer_of_the_wrong_shape(resp):
@@ -368,8 +372,8 @@ def test_a_number_where_text_belongs_is_read_as_text():
     assert parse_ranked({"rows": [{"value": 404, "data": [2]}]}) == ([(1, "404", 2.0)], 1)
     vals, errs = parse_trend(
         {
-            "columns": {"columnErrors": [{"columnId": "0", "errorCode": None}]},
-            "rows": [{"value": "Aug 8, 2026", "data": [1, 2], "dataExpected": ["1.5", None]}],
+            "columns": {"columnIds": ["1"], "columnErrors": [{"columnId": "0", "errorCode": None}]},
+            "rows": [{"value": "Aug 8, 2026", "data": [2], "dataExpected": [None]}],
         },
         [Column("metrics/a", "metrics/a"), Column("metrics/b", "metrics/b")],
     )
@@ -471,7 +475,10 @@ def test_a_row_with_too_few_values_records_an_issue_for_each_missing_column():
 def test_a_refused_column_is_not_also_named_for_its_missing_values():
     cols = [Column("metrics/a", "metrics/a"), Column("metrics/b", "metrics/b")]
     resp = {
-        "columns": {"columnErrors": [{"columnId": "1", "errorCode": "unauthorized_metric"}]},
+        "columns": {
+            "columnIds": ["0"],
+            "columnErrors": [{"columnId": "1", "errorCode": "unauthorized_metric"}],
+        },
         "rows": [{"value": "Aug 8, 2026", "data": [1]}],
     }
     vals, errs = parse_trend(resp, cols)
@@ -488,9 +495,6 @@ NOT_FINITE = [10**400, float("nan"), float("inf"), float("-inf"), "1e400", "NaN"
     "bad", NOT_FINITE, ids=["400 digits", "nan", "inf", "-inf", "1e400", "NaN"]
 )
 def test_a_value_that_is_not_a_finite_number_is_a_malformed_answer(bad):
-    row = {"value": "Aug 8, 2026", "data": [bad]}
-    with pytest.raises(MalformedResponse):
-        parse_trend({"rows": [row]}, [Column("metrics/a", "metrics/a")])
     with pytest.raises(MalformedResponse):
         parse_ranked({"rows": [{"value": "x", "data": [bad]}]})
     with pytest.raises(MalformedResponse):
@@ -505,11 +509,52 @@ def test_a_total_count_that_is_not_a_whole_number_is_a_malformed_answer(bad):
         parse_ranked({"rows": [], "totalElements": bad})
 
 
-def test_json_nan_and_1e400_in_a_trend_are_malformed():
-    text = '{"rows": [{"value": "Aug 8, 2026", "data": [NaN, 1e400]}]}'
+@pytest.mark.parametrize(
+    "bad",
+    [*NOT_FINITE, None, "text", True],
+    ids=["400 digits", "nan", "inf", "-inf", "1e400", "NaN", "null", "text", "true"],
+)
+def test_a_trend_value_that_is_not_a_number_loses_only_that_day_of_that_column(bad):
+    # e.g., null or NaN for a calculated metric on a day without visits. The other columns of
+    # the batch and the other days keep their values.
+    rows = [
+        {"value": "Aug 8, 2026", "data": [bad, 5]},
+        {"value": "Aug 9, 2026", "data": [3, 6]},
+    ]
     cols = [Column("metrics/a", "metrics/a"), Column("metrics/b", "metrics/b")]
-    with pytest.raises(MalformedResponse):
-        parse_trend(json.loads(text), cols)
+    vals, errs = parse_trend({"rows": rows}, cols)
+    assert [(v.component_id, v.day.day, v.value) for v in vals] == [
+        ("metrics/b", 8, 5.0),
+        ("metrics/a", 9, 3.0),
+        ("metrics/b", 9, 6.0),
+    ]
+    assert [(e.component_id, e.error_code, e.message) for e in errs] == [
+        (
+            "metrics/a",
+            "invalid_response",
+            "Adobe sent no value for 1 day of this component, the first on 2026-08-08.",
+        )
+    ]
+
+
+def test_json_nan_and_1e400_in_a_trend_lose_only_their_days():
+    text = '{"rows": [{"value": "Aug 8, 2026", "data": [NaN, 1e400, 4]}]}'
+    cols = [Column(f"metrics/{c}", f"metrics/{c}") for c in "abc"]
+    vals, errs = parse_trend(json.loads(text), cols)
+    assert [(v.component_id, v.value) for v in vals] == [("metrics/c", 4.0)]
+    assert [e.component_id for e in errs] == ["metrics/a", "metrics/b"]
+
+
+def test_a_trend_without_rows_names_each_column_that_was_not_refused():
+    cols = [Column("metrics/a", "metrics/a"), Column("metrics/b", "metrics/b")]
+    resp = {"columns": {"columnIds": ["1"], "columnErrors": [{"columnId": "0", "errorCode": "x"}]}}
+    vals, errs = parse_trend(resp, cols)
+    assert vals == []
+    assert [(e.component_id, e.error_code, e.message) for e in errs] == [
+        ("metrics/a", "x", ""),
+        ("metrics/b", "invalid_response", "Adobe sent no daily values."),
+    ]
+    assert [e.component_id for e in parse_trend({}, cols)[1]] == ["metrics/a", "metrics/b"]
 
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf"), "NaN", "1e400"])

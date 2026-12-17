@@ -26,6 +26,7 @@ from chd.api.reports import (
     ColumnError,
     DailyValue,
     MalformedResponse,
+    RefusedAnswer,
     instances_body,
     parse_instances,
     parse_items,
@@ -57,6 +58,10 @@ log = logging.getLogger(__name__)
 NO_COMPONENTS_MESSAGE = (
     "The API returned no dimensions or metrics for this data view. "
     "The credential's product profile probably hides them."
+)
+NOTHING_SELECTED_MESSAGE = (
+    "--include or --exclude left out every dimension and metric of this data view, so the run "
+    "checked no component. The report lists the components that were left out."
 )
 ANOMALY_MESSAGE = (
     "This credential is not allowed to use anomaly detection. "
@@ -400,7 +405,15 @@ def run_fetch(
             # does not make the run partial.
             store.add_issue(run_id, "permissions", None, NO_DATASET_NAMES, NO_DATASET_NAMES_MESSAGE)
         status = _run(
-            client, store, opts, run_id, catalog, window, progress, found.dataset_dimension
+            client,
+            store,
+            opts,
+            run_id,
+            catalog,
+            window,
+            progress,
+            found.dataset_dimension,
+            bool(found.left_out),
         )
     except BaseException:
         try:
@@ -435,6 +448,7 @@ def _run(
     window: RunWindow,
     progress: Callable[[str], None] = _quiet,
     dataset_dimension: bool = False,
+    left_out: bool = False,
 ) -> Literal["ok", "partial", "failed"]:
     issue_count = 0
     value_count = 0
@@ -446,7 +460,10 @@ def _run(
 
     store.add_components(run_id, catalog)
     if not catalog:
-        issue("permissions", None, "no_components", NO_COMPONENTS_MESSAGE)
+        if left_out:
+            issue("selection", None, "nothing_selected", NOTHING_SELECTED_MESSAGE)
+        else:
+            issue("permissions", None, "no_components", NO_COMPONENTS_MESSAGE)
 
     # A metric is in the daily trends. A dimension is counted by its instances, with one report
     # of the dimension each.
@@ -455,7 +472,8 @@ def _run(
     counted = [c.column for c in catalog if c.column.exists_dimension]
     anomaly = True
     rest = columns
-    if catalog:
+    # The trends of the datasets need the test too, also when the run checks no component.
+    if catalog or dataset_dimension:
         # Without a metric, e.g., with --include "variables/*", the probe asks for Occurrences,
         # because the trends of the datasets still need to know whether anomaly detection is
         # allowed. Its values are then not stored.
@@ -641,6 +659,9 @@ def _dataset_columns(
     except ApiError as e:
         issue("dataset", None, e.error_code or f"http_{e.status}", e.message)
         return []
+    except RefusedAnswer as e:
+        issue("dataset", None, e.code, e.message)
+        return []
     except MalformedResponse:
         issue("dataset", None, INVALID_RESPONSE, MALFORMED)
         return []
@@ -738,6 +759,9 @@ def _store_pair(
                     if trend_col.exists_dimension
                     else parse_trend(resp, [trend_col])
                 )
+        except RefusedAnswer as e:
+            issue("individual", cid, e.code, f"{what}: {e.message}")
+            continue
         except MalformedResponse:
             issue("individual", cid, INVALID_RESPONSE, f"{what}: {MALFORMED}")
             continue
@@ -842,10 +866,11 @@ def add_pair(
 
 
 def _has_component_values(store: Store, run_id: int) -> bool:
-    """Whether the run holds a daily value of a component, not only of a pair."""
+    """Whether the run holds a daily value of a component, not only of a pair or a dataset."""
     row = store.con.execute(
-        "SELECT count(*) FROM daily_values WHERE run_id = ? AND NOT starts_with(component_id, ?)",
-        [run_id, INDIVIDUAL_PREFIX],
+        "SELECT count(*) FROM daily_values WHERE run_id = ?"
+        " AND NOT starts_with(component_id, ?) AND NOT starts_with(component_id, ?)",
+        [run_id, INDIVIDUAL_PREFIX, DATASET_PREFIX],
     ).fetchone()
     return bool(row and row[0])
 
@@ -856,9 +881,12 @@ def _status_after_pair(old: str, stored: int, codes: set[str], checked: bool) ->
     checked says whether the run holds a daily value of any component. A failed run stays
     failed when it holds none, because a pair checks no component. It also stays failed when
     the new pair stored nothing, or when the run stopped part way and its issues still say so.
-    Else the run is "partial" while it holds an issue, and "ok" when it holds none, e.g., after
+    Else the run is "partial" while it holds an issue other than the note that the dataset names
+    could not be read, and "ok" when it holds none, e.g., after
     the pair replaced an empty pair that held the only issues.
     """
     if old == "failed" and (not checked or not stored or INTERRUPTED in codes):
         return "failed"
-    return "partial" if codes else "ok"
+    # The note that the dataset names could not be read does not make a run partial, as in
+    # run_fetch.
+    return "partial" if codes - {NO_DATASET_NAMES} else "ok"

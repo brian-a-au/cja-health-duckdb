@@ -59,8 +59,8 @@ RUN_FIELDS = (
     "failed_after",
 )
 # The columns of the alerts() macro without run_id and day, which are those of the run. since,
-# days, at_least and is_new say since when the alert has held. chd 0.1.12 added them. event
-# names the data-view-wide event of the alert, or is None. chd 0.1.13 added it. also lists the
+# days, at_least and is_new say since when the alert has held. event names the data-view-wide
+# event of the alert, or is None. also lists the
 # derived fields built from the component whose alerts are listed under this one.
 ALERT_FIELDS = (
     "alert",
@@ -277,6 +277,12 @@ def read_alerts(
     rows = _rows(store, "FROM alerts" + options[0], options[1])
     events = _rows(store, "FROM data_view_events" + options[0], options[1])
     by_dataset = _rows(store, "FROM dataset_events" + options[0], options[1])
+    # When some components cannot raise alerts, the event counts leave them out, and the text
+    # says so, as the page does.
+    some_off = store.con.execute(
+        "SELECT count(*) FROM components WHERE run_id = ? AND alerts IS FALSE", [run["run_id"]]
+    ).fetchone()
+    can_alert = bool(some_off and some_off[0])
     fields = {
         "run_id": run["run_id"],
         "data_view_id": run["data_view_id"],
@@ -297,7 +303,10 @@ def read_alerts(
         fields,
         [{k: r[k] for k in ALERT_FIELDS} for r in rows],
         [
-            {**{k: e[k] for k in EVENT_FIELDS}, "text": event_text(e, fields["day"], rules)}
+            {
+                **{k: e[k] for k in EVENT_FIELDS},
+                "text": event_text(e, fields["day"], rules, can_alert),
+            }
             for e in events
         ],
         [
@@ -424,10 +433,12 @@ def since_text(a: dict[str, Any]) -> str:
     return f"since {since}, {days}"
 
 
-def event_text(e: dict[str, Any], day: date, rules: Rules) -> str:
+def event_text(e: dict[str, Any], day: date, rules: Rules, can_alert: bool = False) -> str:
     """The sentences of a data-view-wide event, e.g., "356 of the 356 components that collected data
     had a value of 0 on 2026-11-11. For 330 of them, this started on 2026-11-05. For the other
-    26, it started on other days." e has the fields of EVENT_FIELDS."""
+    26, it started on other days." e has the fields of EVENT_FIELDS. can_alert says that some
+    components of the run cannot raise alerts, so the count leaves them out and the text says
+    "and can raise alerts", as the page does."""
     what = {
         "zero": "a value of 0",
         "low": "a value below the expected range",
@@ -436,7 +447,8 @@ def event_text(e: dict[str, Any], day: date, rules: Rules) -> str:
         "spike": f"a value more than {_percent(rules.spike_threshold)} above the weekday average",
     }[e["event"]]
     n, k = e["alerts"], e["since_alerts"]
-    head = f"{n} of the {e['components']} components that collected data had {what} on {day}."
+    which = "that collected data and can raise alerts" if can_alert else "that collected data"
+    head = f"{n} of the {e['components']} components {which} had {what} on {day}."
     start = e["since"].isoformat()
     if e["at_least"]:
         start += " or earlier"
