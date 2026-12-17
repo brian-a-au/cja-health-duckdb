@@ -3,8 +3,12 @@
 Every number is computed in DuckDB SQL. Python only names columns and nests rows.
 Rules follow the workbook (spec 9.1 and 9.3):
 
-- Daily baseline = sum over the baseline window of the same weekday, divided by 12.
-- Week value = sum over the 7 days ending yesterday. Week baseline = baseline sum / 12.
+- Daily baseline = sum over the baseline window of the same weekday, divided by the weeks of
+  that window on or after the component's first data, 12 for a component that had data all
+  along. See _usual.
+- Week value = sum over the 7 days ending yesterday. Week baseline = the sum of the weekday
+  averages of those 7 days, which is baseline sum / 12 for a component that had data all along.
+  It is 0 when the first day of the week has no weekday average yet.
 - pct = value / baseline - 1, rounded to 9 decimals, empty when the baseline is 0 or missing.
 
 Arrows and percent drop alerts use a threshold the reader sets with a slider in the page,
@@ -31,6 +35,11 @@ DEFAULT_SPIKE_ALERT = 0.50
 MIN_SPIKE_ALERT = 0.10
 # A percent drop alert needs a usual value of at least this much. Small numbers swing a lot.
 MIN_USUAL = 10
+# A weekday average needs at least this many weeks of the baseline on or after the component's
+# first data. A new component has no weekday average before then, so it is never a large drop or
+# spike. The component_days view in views.sql cannot read this constant and writes the number
+# itself. The two numbers must match, and test_a_weekday_average_needs_4_weeks fails when not.
+MIN_WEEKS = 4
 # A local anomaly method gives a day a range only when its sample has at least this many
 # values, e.g., earlier values of its weekday. The anomaly_days macro in views.sql cannot read
 # this constant and writes the number itself. The two numbers must match, and
@@ -381,11 +390,29 @@ def _pct(value: str, base: str) -> str:
     return f"CASE WHEN {base} <> 0 THEN round({value} / {base} - 1, 9) END"
 
 
+def _usual(total: str, day: str, first: str) -> str:
+    """The weekday average of a day: total, the sum of the same weekday in the 12 weeks before
+    it, divided by the weeks of them on or after first, the component's first day with data.
+
+    The weeks are day - 7, day - 14, ..., day - 84. A component that had data all along has 12,
+    and the CASE then gives the same number as total / 12. A component that started later is
+    divided by its own weeks, so that a steady new value is not a large spike for 12 weeks. With
+    fewer than MIN_WEEKS, it has no weekday average yet, which is 0, as for no data. The
+    component_days view in views.sql gives the same numbers.
+    """
+    weeks = f"least(12, greatest(0, datediff('day', {first}, {day}) // 7))"
+    return (
+        f"CASE WHEN {weeks} >= 12 THEN coalesce({total}, 0) / 12 "
+        f"WHEN {weeks} >= {MIN_WEEKS} THEN coalesce({total}, 0) / {weeks} ELSE 0 END"
+    )
+
+
 _DAY_SQL = f"""
 WITH {_DV}, {_COMPS},
 sel AS (SELECT unnest($days::DATE[]) AS sel_day),
 base AS (
-    SELECT s.sel_day, c.component_id, coalesce(sum(d.value), 0) / 12 AS baseline
+    SELECT s.sel_day, c.component_id,
+        {_usual("sum(d.value)", "s.sel_day", "any_value(c.first_data)")} AS baseline
     FROM sel s CROSS JOIN comps c
     LEFT JOIN dv d ON d.component_id = c.component_id
         AND d.day BETWEEN $baseline_start AND $baseline_end
@@ -413,6 +440,25 @@ ORDER BY sel_day DESC, {_ORDER}
 
 _WEEK_SQL = f"""
 WITH {_DV}, {_COMPS},
+-- The weekday average of each day of the week. Their sum is the average week.
+wd AS (
+    SELECT c.component_id, w.day,
+        {_usual("sum(d.value)", "w.day", "any_value(c.first_data)")} AS usual
+    FROM comps c
+    CROSS JOIN (SELECT unnest(range($week_start::DATE, $week_end::DATE + 1, INTERVAL 1 DAY))::DATE
+        AS day) w
+    LEFT JOIN dv d ON d.component_id = c.component_id
+        AND d.day BETWEEN w.day - 84 AND w.day - 7 AND dayofweek(d.day) = dayofweek(w.day)
+    GROUP BY c.component_id, w.day
+),
+wb AS (
+    SELECT component_id,
+        -- The first day of the week has the fewest weeks. Without a weekday average for it, the
+        -- sum would leave out a day, so the week has no average yet.
+        CASE WHEN bool_or(day = $week_start::DATE AND usual = 0) THEN 0 ELSE sum(usual) END
+            AS baseline
+    FROM wd GROUP BY component_id
+),
 r AS (
     SELECT c.component_id, c.name, c.kind, c."group", c.number, c.metric_type, c.unused,
         c.first_data, c.gpos, c.alerts,
@@ -421,9 +467,15 @@ r AS (
         -- the average week, because its sum lacks those days.
         7 - count(d.value) FILTER (WHERE d.day BETWEEN $week_start AND $week_end)
             AS missing_days,
-        coalesce(sum(d.value) FILTER (WHERE d.day BETWEEN $baseline_start AND $baseline_end), 0)
-            / 12 AS baseline
+        -- With 12 weeks before the first day of the week, every day has 12, and the sum of
+        -- the 7 weekday averages is the baseline's sum over 12. That form keeps the same digits
+        -- as aa-health-duckdb, whatever the order of the rows.
+        CASE WHEN any_value(c.first_data) <= $week_start::DATE - 84
+            THEN coalesce(sum(d.value) FILTER (
+                WHERE d.day BETWEEN $baseline_start AND $baseline_end), 0) / 12
+            ELSE any_value(b.baseline) END AS baseline
     FROM comps c LEFT JOIN dv d ON d.component_id = c.component_id
+    JOIN wb b ON b.component_id = c.component_id
     GROUP BY ALL
 ),
 p AS (SELECT *, {_pct("value", "baseline")} AS pct FROM r)
@@ -469,7 +521,8 @@ _ALERTS_SQL = f"""
 WITH {_DV}, {_COMPS},
 sel AS (SELECT unnest($days::DATE[]) AS sel_day),
 usual AS (
-    SELECT s.sel_day, c.component_id, coalesce(sum(d.value), 0) / 12 AS usual
+    SELECT s.sel_day, c.component_id,
+        {_usual("sum(d.value)", "s.sel_day", "any_value(c.first_data)")} AS usual
     FROM sel s CROSS JOIN comps c
     LEFT JOIN dv d ON d.component_id = c.component_id
         AND d.day BETWEEN $baseline_start AND $baseline_end
@@ -577,7 +630,8 @@ f AS (
 ),
 sel AS (SELECT unnest($days::DATE[]) AS sel_day),
 base AS (
-    SELECT s.sel_day, f.component_id, coalesce(sum(d.value), 0) / 12 AS baseline
+    SELECT s.sel_day, f.component_id,
+        {_usual("sum(d.value)", "s.sel_day", "any_value(f.first_data)")} AS baseline
     FROM sel s CROSS JOIN f
     LEFT JOIN dv d ON d.component_id = f.component_id
         AND d.day BETWEEN $baseline_start AND $baseline_end
@@ -596,12 +650,18 @@ ORDER BY s.sel_day DESC, lower(coalesce(t.name, f.dataset_id)), f.dataset_id
 """
 
 # The weekday average of an Individual Component Summary pair for each day the reader can
-# pick, by the same rule as a component's: the same weekday in the baseline weeks, over 12.
+# pick, by the same rule as a component's: the same weekday in the baseline weeks, over the
+# weeks on or after its first data.
 _PAIR_AVERAGE_SQL = f"""
 WITH {_DV},
-sel AS (SELECT unnest($days::DATE[]) AS sel_day)
-SELECT CAST(s.sel_day AS VARCHAR) AS day, coalesce(sum(d.value), 0) / 12 AS average
-FROM sel s
+sel AS (SELECT unnest($days::DATE[]) AS sel_day),
+first AS (
+    SELECT min(day) AS first_data FROM dv
+    WHERE component_id = $series_id AND day BETWEEN $start AND $yesterday AND value <> 0
+)
+SELECT CAST(s.sel_day AS VARCHAR) AS day,
+    {_usual("sum(d.value)", "s.sel_day", "any_value(f.first_data)")} AS average
+FROM sel s CROSS JOIN first f
 LEFT JOIN dv d ON d.component_id = $series_id
     AND d.day BETWEEN $baseline_start AND $baseline_end
     AND dayofweek(d.day) = dayofweek(s.sel_day)
@@ -693,16 +753,22 @@ r AS (
     ORDER BY r.today DESC, r.started_at DESC, r.run_id DESC
     LIMIT {HISTORY_RUNS}
 ),{_HISTORY_DV},
-c AS (
+c_total AS (
     SELECT k.run_id, k.component_id, coalesce(k.alerts, true) AS alerts,
         min(d.day) FILTER (WHERE d.value <> 0 AND d.day BETWEEN d.today - 91 AND d.today - 1)
             AS first_data,
-        coalesce(sum(d.value) FILTER (WHERE d.day BETWEEN d.today - 91 AND d.today - 8
-            AND dayofweek(d.day) = dayofweek(d.today - 1)), 0) / 12 AS usual
+        any_value(d.today) AS today,
+        sum(d.value) FILTER (WHERE d.day BETWEEN d.today - 91 AND d.today - 8
+            AND dayofweek(d.day) = dayofweek(d.today - 1)) AS total
     FROM components k
     JOIN dv d ON d.run_id = k.run_id AND d.component_id = k.component_id
     WHERE NOT starts_with(k.component_id, 'individual/')
     GROUP BY ALL
+),
+c AS (
+    SELECT run_id, component_id, alerts, first_data,
+        {_usual("total", "today - 1", "first_data")} AS usual
+    FROM c_total
 ),
 last AS (
     SELECT c.run_id, c.component_id, c.first_data IS NULL AS unused, c.usual, c.alerts,

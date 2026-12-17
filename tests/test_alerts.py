@@ -104,7 +104,8 @@ def _macro(db, run, **options):
 RULES = (
     "A large drop is more than 30% below the weekday average, and a large spike is more than "
     "50% above it. The weekday average is the average of the same weekday in the 12 weeks "
-    "before. Adobe's anomaly detection flags the unusual values."
+    "before. A component that started later is averaged over its own weeks. Adobe's anomaly "
+    "detection flags the unusual values."
 )
 
 
@@ -152,8 +153,8 @@ def test_text_names_the_segment_the_method_and_the_thresholds(tmp_path, capsys):
     assert out.startswith(
         "A large drop is more than 27.5% below the weekday average, and a large spike is more "
         "than 120% above it. The weekday average is the average of the same weekday in the 12 "
-        "weeks before. The Weekday quartile range method with high sensitivity flags the "
-        "unusual values. chd computes this method from the daily values of the run.\n\n"
+        "weeks before. A component that started later is averaged over its own weeks. The "
+        "Weekday quartile range method with high sensitivity flags the unusual values. chd computes this method from the daily values of the run.\n\n"
     )
     # A run without a stored data view name shows its ID.
     assert "\nRun 1, dv_1, segment s300_mobile, status ok\n" in out

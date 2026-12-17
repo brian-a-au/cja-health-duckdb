@@ -710,7 +710,8 @@ def main(argv: list[str]) -> int:
             f"A large drop is more than {_percent(float(args.threshold))} below the weekday "
             f"average, and a large spike is more than {_percent(float(args.spike_threshold))} "
             "above it. The weekday average is the average of the same weekday in the 12 weeks "
-            "before. " + _flagged_by(run["method"], run["method_name"], run["sensitivity"])
+            "before. A component that started later is averaged over its own weeks. "
+            + _flagged_by(run["method"], run["method_name"], run["sensitivity"])
         )
         payloads.append(message(run, rules, args.new_only))
         count += len(run["alerts"])

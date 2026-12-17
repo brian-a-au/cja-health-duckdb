@@ -147,7 +147,7 @@ One row per run, component and full day, with everything the report computes. Th
 
 - `value`, `expected`, `lower` and `upper` from Adobe
 - `anomaly`: "high" or "low" when Adobe flagged the value, else empty. A value above `upper` is "high". When Adobe gave no `upper`, a value above `expected` is "high". This view always has Adobe's values. For another anomaly method, use [`anomaly_days`](#anomaly_daysrun-method--adobe-min_usual--10-sensitivity--normal).
-- `usual`: the weekday average, which is the average of the same weekday in the 12 weeks before the day. Only the last 7 days of the run have one, as in the report. An older day falls inside those 12 weeks, so its `usual` is empty.
+- `usual`: the weekday average, which is the average of the same weekday in the 12 weeks before the day. A component that started to collect data less than 12 weeks before the day is averaged over its own weeks, e.g., the 5 Mondays since it started, divided by 5. Until it has 4 weeks of data, it has no weekday average, so it is never a large drop or a large spike. A drop to zero still counts. Only the last 7 days of the run have one, as in the report. An older day falls inside those 12 weeks, so its `usual` is empty.
 - `pct_vs_usual`: the change from the weekday average, e.g., -0.25 for 25 percent below. It is empty when `usual` is empty or 0.
 - `zero`: the value was 0
 - `unused`: the value was 0 or empty on every day of the run, so the component never collected data
@@ -441,7 +441,7 @@ chd alerts --db data/chd.duckdb --data-view dv_webstore
 ```
 
 ```
-A large drop is more than 30% below the weekday average, and a large spike is more than 50% above it. The weekday average is the average of the same weekday in the 12 weeks before. Adobe's anomaly detection flags the unusual values.
+A large drop is more than 30% below the weekday average, and a large spike is more than 50% above it. The weekday average is the average of the same weekday in the 12 weeks before. A component that started later is averaged over its own weeks. Adobe's anomaly detection flags the unusual values.
 
 Run 2, Web Store (dv_webstore), status ok
 Alerts for 2026-11-11: 3 unusual values, 0 large drops, 10 large spikes, 0 drops to zero

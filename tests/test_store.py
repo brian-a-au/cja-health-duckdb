@@ -625,7 +625,7 @@ def test_failed_views_update_keeps_the_old_views(tmp_path, monkeypatch):
 
 # The SHA-256 of sql/views.sql. When you change views.sql, raise VIEWS_VERSION in store.py and
 # put the new hash here.
-VIEWS_SHA256 = "5e010b892ce3a1272f468139a3f4492f70a325fa786f10db6078500f5e799e58"
+VIEWS_SHA256 = "318105f87f6d7a50b47cc40f383f7414d9367c5bf569078535e42d40d75ad231"
 
 
 def test_views_version_is_raised_when_views_sql_changes():

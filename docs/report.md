@@ -56,7 +56,7 @@ The spike slider sets how far a value must rise above its weekday average to cou
 
 Under the sliders, one line says what the weekday average is. Open "How large drops and spikes are found" to read the full rule:
 
-- **The weekday average** is the average of the same weekday in the 12 weeks before the day, e.g., the 12 Mondays before a Monday. It is not Adobe's expected value. Adobe's anomaly detection computes the expected value with its own model.
+- **The weekday average** is the average of the same weekday in the 12 weeks before the day, e.g., the 12 Mondays before a Monday. A component that started to collect data less than 12 weeks before the day is averaged over its own weeks, e.g., the 5 Mondays since it started, divided by 5. Until it has 4 weeks of data, it has no weekday average, so it is never a large drop or a large spike. A drop to zero still counts. It is not Adobe's expected value. Adobe's anomaly detection computes the expected value with its own model.
 - **Small numbers are skipped.** Components with a weekday average under 10 are never large drops or spikes, because small numbers change a lot from day to day. In the weekly view, the same holds for a component whose average week is under 70.
 - **Zero and anomaly flags come first.** A value of 0 is listed as "Dropped to zero", and a value that the anomaly method flagged is listed as an unusual value. Neither one is also a large drop or spike.
 - **The rule of the anomaly method.** One item states in one sentence when the method in use flags a value. See [Anomaly detection methods](#anomaly-detection-methods).
@@ -271,7 +271,7 @@ This tab shows every metric and every dimension of the data view. The groups go 
 
 ### Controls
 
-- **Show:** daily or weekly. Weekly shows the 7 days ending yesterday, against the average week of the 12 weeks before. In the weekly view a Week box takes the Day picker's place and names the week, e.g., "Nov 2 to Nov 8, 2026". The report has 13 weeks of data, so only the last week has a full 12-week average, and the Week box cannot be changed.
+- **Show:** daily or weekly. Weekly shows the 7 days ending yesterday, against the average week of the 12 weeks before. The average week is the sum of the weekday averages of its 7 days. In the weekly view a Week box takes the Day picker's place and names the week, e.g., "Nov 2 to Nov 8, 2026". The report has 13 weeks of data, so only the last week has a full 12-week average, and the Week box cannot be changed.
 - **Day:** any of the last 7 days. Yesterday comes first.
 - **Show only flagged:** hides everything that is not an anomaly flag, a large drop, a large spike or a drop to zero.
 

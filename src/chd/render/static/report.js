@@ -209,7 +209,8 @@
   // t: the share of the drop slider, and s: the share of the spike slider. A fall below the
   // weekday average by more than t is a large drop, and a rise above it by more than s is a
   // large spike. Each gets an arrow.
-  // The weekday average is the average of the same weekday over 12 weeks. The data and the SQL
+  // The weekday average is the average of the same weekday over 12 weeks, or over the weeks
+  // since a newer component started. summary.py computes it. The data and the SQL
   // call it "usual"; the page always calls it the weekday average.
   var state = { gran: "day", day: yesterday, alertDay: yesterday, flagged: false,
     find: "",

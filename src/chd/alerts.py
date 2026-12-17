@@ -521,7 +521,8 @@ def write_text(
     out.write(
         f"A large drop is more than {_percent(rules.threshold)} below the weekday average, and "
         f"a large spike is more than {_percent(rules.spike_threshold)} above it. The weekday "
-        "average is the average of the same weekday in the 12 weeks before. "
+        "average is the average of the same weekday in the 12 weeks before. A component that "
+        "started later is averaged over its own weeks. "
         f"{flagged_by(rules.method, rules.sensitivity)}\n"
     )
     for r in results:
