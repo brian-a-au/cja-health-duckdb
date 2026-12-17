@@ -2542,12 +2542,11 @@ def test_a_run_without_datasets_has_none_in_the_page_data(tmp_path):
 
 def test_a_weekday_average_needs_4_weeks():
     # views.sql cannot read MIN_WEEKS and writes the number itself.
-    from pathlib import Path
+    from importlib.resources import files
 
-    import chd
     from chd.summary import MIN_WEEKS
 
-    sql = (Path(chd.__file__).parent / "sql" / "views.sql").read_text()
+    sql = files("chd").joinpath("sql/views.sql").read_text()
     assert MIN_WEEKS == 4
     assert f"WHEN weeks >= {MIN_WEEKS} THEN coalesce(total, 0) / weeks" in sql
 
