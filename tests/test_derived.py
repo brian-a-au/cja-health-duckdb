@@ -225,3 +225,32 @@ def test_the_calendar_leaves_out_a_derived_alert_listed_under_its_source(tmp_pat
     assert calendar[YESTERDAY.isoformat()]["alerts"] == 2
     # The day before has no alert, and it is still in the calendar.
     assert calendar[(YESTERDAY - timedelta(days=1)).isoformat()]["alerts"] == 0
+
+
+def test_an_empty_alerts_value_counts_as_true_for_built_from(tmp_path):
+    # Every other query reads an empty alerts value as true, so build_view does too, and the page
+    # folds the derived field as the macro does.
+    store, rid = _store(
+        tmp_path / "t.duckdb",
+        [("metrics/a", "zero", (), True), ("metrics/d", "zero", ("metrics/a",), True)],
+    )
+    store.con.execute("UPDATE components SET alerts = NULL WHERE run_id = ?", [rid])
+    assert build_view(store, rid)["built_from"] == {"metrics/d": ["metrics/a"]}
+
+
+def test_anomaly_days_leaves_out_the_events_of_the_datasets(tmp_path):
+    store, rid = _store(tmp_path / "t.duckdb", [("metrics/a", "quiet", (), True)])
+    store.add_daily_values(
+        rid,
+        [
+            DailyValue("dataset/ds_a", v.day, v.value, None, None, None, None)
+            for v in _values("x", "quiet")
+        ],
+    )
+    found = {
+        r[0]
+        for r in store.con.execute(
+            "SELECT DISTINCT component_id FROM anomaly_days(?, method := 'weekday-median')", [rid]
+        ).fetchall()
+    }
+    assert found == {"metrics/a"}

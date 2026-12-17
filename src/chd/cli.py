@@ -14,7 +14,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from contextlib import redirect_stdout, suppress
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, TextIO, cast
@@ -114,9 +114,9 @@ EXIT_PIPE_CLOSED = 141
 # send them with "chd alerts ... && send". 1 is an error and 2 a wrong option, as for every
 # command, and 3 is a partial run.
 EXIT_NO_ALERTS = 4
-# chd check found limited access or could not run a check, or chd check or chd dataviews found no
-# data views. These are results, not wrong options, so they do not use 2, which argparse and
-# the Adobe credentials standard use for a usage error. Version 0.1.22 used 2 for them.
+# chd check found limited access, could not run a check, or found no data views. These are
+# results, not wrong options, so they do not use 2, which argparse and the Adobe credentials
+# standard use for a usage error.
 EXIT_LIMITED_ACCESS = 5
 STOPPED = (
     "Stopped by Ctrl-C. A run that chd run had started is marked failed. A pair that chd "
@@ -648,12 +648,13 @@ def _credentials(args: argparse.Namespace) -> Credentials:
     """The credential of the command. Each notice and warning of the lookup is one line on
     stderr, so that it never mixes with the output of the command."""
     look = _find(args)
-    if look.error is not None:
-        raise look.error
     # The standard gives the form "Notice [code]: message" and none for a warning, so a
-    # warning keeps its form.
+    # warning keeps its form. A warning comes first, also when the lookup stops, e.g., for a
+    # partial file that others can read.
     for warning in look.warnings:
         print(f"Warning ({warning.code}): {warning.text}", file=sys.stderr)
+    if look.error is not None:
+        raise look.error
     for notice in look.notices:
         print(notice_line(notice), file=sys.stderr)
     assert look.credentials is not None
@@ -912,6 +913,9 @@ def _product_code(error: BaseException) -> str:
         return "no_product_access" if error.status in (401, 403) else "product_check_failed"
     if isinstance(error, SignInError):
         return "unreachable" if error.code == "unreachable" else "product_check_failed"
+    if isinstance(error, MalformedResponse):
+        # An answer came, but the tool could not read it.
+        return "product_check_failed"
     return "unreachable"
 
 
@@ -1178,7 +1182,8 @@ def _run_data_view(args: argparse.Namespace, client: Any, store: Store, data_vie
     if drops:
         print("Warning: this run sees fewer components than the run before it.")
         for d in drops:
-            print(f"  {d['message']}")
+            # The message names a group, whose title holds a dataset name from Adobe.
+            print(f"  {inert(d['message'])}")
         print(DROP_CAUSE)
     renamed = renamed_components(store, run_id)
     if renamed:
@@ -1263,6 +1268,15 @@ def _dry_run(args: argparse.Namespace, factory: Callable[..., Any]) -> int:
 
 
 def _run(args: argparse.Namespace, factory: Callable[..., Any]) -> int:
+    if args.date is not None and args.lag_days:
+        # --date alone was checked by _run_date. The lag moves the run date further back.
+        try:
+            RunWindow.for_today(args.date - timedelta(days=args.lag_days))
+        except OverflowError:
+            raise ConfigError(
+                f"--date {args.date} with --lag-days {args.lag_days} is too early. A run reads "
+                "the 91 days before the run date."
+            ) from None
     if args.dry_run:
         return _dry_run(args, factory)
     path = _db_path(args)

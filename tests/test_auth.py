@@ -466,3 +466,17 @@ def test_the_text_from_adobe_skips_an_empty_secret_and_an_empty_client_id():
     from chd.api.auth import adobe_text
 
     assert adobe_text("plain \x1b text", ("",), "") == "plain ? text"
+
+
+def test_adobe_s_temporary_403_of_the_product_step_is_tried_again(waits):
+    # Adobe's error 403025 is temporary. The client tries it again, and so does the sign-in.
+    s = ScriptedAccess((403, {"errorCode": "403025", "errorDescription": "busy"}), ACCESS)
+    assert sign_in(s, CREDS).header["Authorization"] == "Bearer TOKEN-1"
+    assert len(_gets(s)) == 2 and len(waits) == 1
+
+
+def test_a_lasting_temporary_403_of_the_product_step_is_a_failed_product_check(waits):
+    s = ScriptedAccess(*[(403, {"errorCode": "403025"})] * SIGN_IN_TRIES)
+    error = _error(s)
+    assert (error.code, error.step) == ("product_check_failed", "product_access")
+    assert "Customer Journey Analytics answered HTTP 403 3 times" in str(error)

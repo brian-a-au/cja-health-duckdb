@@ -2699,3 +2699,44 @@ def test_run_names_the_components_whose_id_changed(tmp_path, cfg, capsys):
     page = html.read_text(encoding="utf-8")
     assert "1 component has a new ID since run 1." in page
     assert "<code>metrics/metric1</code> is now <code>metrics/renamed</code>" in page
+
+
+def test_the_warning_about_fewer_components_makes_a_dataset_name_inert(tmp_path, cfg, capsys):
+    db = tmp_path / "t.duckdb"
+    db_args = ["--config", str(cfg), "--db", str(db)]
+    fake = fake_for("dv_1", metric_list(10), custom_dims())
+    main(_run_args(*db_args, "--out", str(tmp_path / "o")), client_factory=lambda c: fake)
+    store = Store.open(db)
+    # Stands for a dataset name from Adobe, which the group title holds as it is.
+    store.con.execute("UPDATE groups SET title = 'Metrics from \x1b[2J\u202eEVIL' WHERE run_id = 1")
+    store.con.close()
+    capsys.readouterr()
+    fake = fake_for("dv_1", metric_list(2), custom_dims())
+    main(_run_args(*db_args, "--out", str(tmp_path / "o")), client_factory=lambda c: fake)
+    out = capsys.readouterr().out
+    assert "this run sees fewer components" in out
+    assert "\x1b" not in out and "\u202e" not in out
+    assert "Metrics from ?[2J?EVIL" in out
+
+
+def test_check_json_calls_an_answer_it_could_not_read_product_check_failed(cfg, capsys):
+    fake = fake_for("dv_1", metric_list(3), custom_dims(), posts=[(is_instances, {"rows": []})])
+    code = main(
+        ["check", "--config", str(cfg), "--data-view", "dv_1", "--format", "json"],
+        client_factory=lambda c: fake,
+    )
+    report = json.loads(capsys.readouterr().out)
+    assert code == 5
+    assert report["product_access"]["code"] == "product_check_failed"
+
+
+def test_a_lag_that_moves_the_run_date_out_of_range_is_refused(tmp_path, cfg, capsys):
+    argv = ["run", "--data-view", "dv_1", "--date", "0001-04-02", "--lag-days", "7"]
+    code = main(
+        [*argv, "--config", str(cfg), "--db", str(tmp_path / "t.duckdb")],
+        client_factory=lambda c: fake_for("dv_1", metric_list(3), custom_dims()),
+    )
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "--date 0001-04-02 with --lag-days 7 is too early." in err
+    assert "Traceback" not in err

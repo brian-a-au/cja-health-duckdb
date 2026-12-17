@@ -583,7 +583,7 @@ chd import data/chd-old.duckdb
 chd import backup/2026-11 --db data/other.duckdb
 ```
 
-- A run that the database already holds is left out, so you can import the same source again.
+- A run that the database already holds is left out, so you can import the same source again. A run counts as held when its data view, segment, run date and start time match. The whole run is left out, also a pair that `chd individual` added to it in the source after the first import. Add that pair again with `chd individual` in the database you imported into.
 - The runs keep their numbers when those numbers are free. If one is taken, each imported run gets the next free number, and the command lists the changes.
 - If any part fails, nothing is imported.
 - Neither command changes the source, and neither calls Adobe.
@@ -609,7 +609,7 @@ chd import backup/2026-11 --db data/other.duckdb
 |---|---|
 | Database | `./data/chd.duckdb`, or `~/.cja/orgs/<name>/chd.duckdb` with a profile |
 | Report folder | `./reports/` |
-| Individual Component Summary pair | The dimension `variables/page` by Occurrences |
+| Individual Component Summary pair | The page name field by Occurrences, else a dimension named Page or Page Name, else the first dimension by name that is not a time dimension. See `--dimension` above. |
 | Large drop slider, and the large drop of `alerts` | 30 percent |
 | Large spike slider, and the large spike of `alerts` | 50 percent |
 | Anomaly method | `CHD_ANOMALY_METHOD` when it is set, else `adobe`, Adobe's anomaly detection |

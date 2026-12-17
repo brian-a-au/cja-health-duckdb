@@ -1166,7 +1166,7 @@ def test_a_batch_that_is_not_json_becomes_issues(store):
 
 def test_a_batch_of_the_wrong_shape_becomes_issues_and_the_run_goes_on(store):
     """A 200 answer that is JSON but not a report must not end the run with an error trace."""
-    bad = {"rows": [{"itemId": "1260708", "value": "Aug 8, 2026", "data": [None]}]}
+    bad = {"rows": [{"itemId": "x", "value": "garbage", "data": [1]}]}
     first_batch = after_probe(lambda b: is_trend(b) and "metrics/m2" in metric_ids(b))
     fake = fake_for("dv_1", metric_rows(3), custom_dims(), posts=[(first_batch, bad)])
     rid = run_fetch(fake, store, opts(batch_size=2))
@@ -1556,3 +1556,117 @@ def test_a_failed_dataset_trend_records_an_issue_for_each_dataset(tmp_path):
         ("dataset", "dataset/ds_a", "http_500"),
         ("dataset", "dataset/ds_b", "http_500"),
     ]
+
+
+def test_add_pair_keeps_an_ok_run_ok_beside_the_note_about_dataset_names(store):
+    from chd.fetch import add_pair
+
+    fake = _with_connection(ApiError(403, "forbidden", "forbidden"))
+    rid = run_fetch(fake, store, RunOptions("dv_1", today=TODAY))
+    assert store.get_run(rid)["status"] == "ok"
+    assert "no_dataset_names" in store.issue_codes(rid)
+    assert add_pair(fake, store, rid, "variables/l", "metrics/occurrences")[1] == 0
+    assert store.get_run(rid)["status"] == "ok"
+
+
+def test_add_pair_does_not_count_the_datasets_as_checked_components(tmp_path):
+    # Every component fails, but the events of the datasets are stored. The run is failed,
+    # and a new pair checks no component, so it stays failed.
+    from chd.fetch import add_pair
+
+    fake = _with_datasets()
+    fake.posts.insert(
+        0, (lambda b: is_trend(b) and "breakdown" not in json.dumps(b), ApiError(500, "down"))
+    )
+    fake.posts.insert(0, (is_instances, ApiError(500, "down")))
+    store = Store.open(tmp_path / "t.duckdb")
+    rid = run_fetch(fake, store, RunOptions("dv_1", today=TODAY))
+    assert store.get_run(rid)["status"] == "failed"
+    assert (
+        store.con.execute(
+            "SELECT count(*) FROM daily_values WHERE run_id = ? AND starts_with(component_id, 'dataset/')",
+            [rid],
+        ).fetchone()[0]
+        > 0
+    )
+    fake.posts = []
+    assert add_pair(fake, store, rid, "variables/page", "metrics/orders")[1] == 0
+    assert store.get_run(rid)["status"] == "failed"
+
+
+def test_a_refused_list_of_datasets_is_an_issue_with_adobe_s_code(tmp_path):
+    refused = {
+        "columns": {
+            "columnIds": [],
+            "columnErrors": [
+                {"columnId": "0", "errorCode": "unauthorized_dimension", "errorDescription": "no"}
+            ],
+        },
+        "rows": [],
+    }
+    fake = _with_datasets(ranked=refused)
+    store = Store.open(tmp_path / "t.duckdb")
+    rid = run_fetch(fake, store, RunOptions("dv_1", today=TODAY))
+    rows = store.con.execute(
+        "SELECT scope, component_id, code, message FROM issues WHERE run_id = ?", [rid]
+    ).fetchall()
+    assert rows == [("dataset", None, "unauthorized_dimension", "no")]
+    assert store.get_run(rid)["status"] == "partial"
+
+
+def test_a_refused_top_list_of_the_pair_is_an_issue_with_adobe_s_code(store):
+    refused = {
+        "columns": {"columnErrors": [{"columnId": "0", "errorCode": "unauthorized_metric"}]},
+        "rows": [],
+    }
+    fake = fake_for(
+        "dv_1",
+        metric_rows(1),
+        custom_dims(),
+        posts=[(lambda b: not is_trend(b) and not is_instances(b), refused)],
+    )
+    rid = run_fetch(fake, store, opts())
+    ind = [(r[2], r[3]) for r in issues(store, rid) if r[0] == "individual"]
+    # The 2 top 100 lists, each with Adobe's code and not "no_rows".
+    assert [code for code, _ in ind] == ["unauthorized_metric"] * 2
+    assert all("Top 100" in message for _, message in ind)
+
+
+def test_a_selection_that_leaves_out_everything_says_so_and_still_tests_anomaly(tmp_path):
+    fake = _with_datasets()
+    fake.posts.insert(0, (is_anomaly_trend, ApiError(403, "no", "invalid_access")))
+    store = Store.open(tmp_path / "t.duckdb")
+    opts_ = RunOptions("dv_1", today=TODAY, selection=Selection(include=["nothing/*"]))
+    rid = run_fetch(fake, store, opts_)
+    codes = store.issue_codes(rid)
+    assert "nothing_selected" in codes and "no_components" not in codes
+    assert "anomaly_not_allowed" in codes
+    datasets = [b for b in fake.trend_bodies() if "breakdown" in json.dumps(b)]
+    assert datasets and not any(is_anomaly_trend(b) for b in datasets)
+
+
+def test_a_time_field_of_a_dataset_raises_alerts_and_a_standard_one_does_not(store):
+    dims = [
+        {
+            "id": "variables/daterangeday",
+            "name": "Day",
+            "type": "time",
+            "sourceFieldType": "standard",
+        },
+        {
+            "id": "variables/order_time",
+            "name": "Order time",
+            "type": "time",
+            "schemaPath": "commerce.order.time",
+            "dataSetIds": ["ds_a"],
+            "dataSetType": "event",
+        },
+    ]
+    rid = run_fetch(fake_for("dv_1", metric_rows(1), dims), store, opts())
+    got = dict(
+        store.con.execute(
+            "SELECT component_id, alerts FROM components WHERE run_id = ? AND kind = 'dimension'",
+            [rid],
+        ).fetchall()
+    )
+    assert got == {"variables/daterangeday": False, "variables/order_time": True}

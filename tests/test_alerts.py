@@ -1558,3 +1558,32 @@ def test_a_run_chosen_by_its_number_is_not_called_the_latest(tmp_path, capsys):
         "Warning: Run 1 of dv_1 has the alerts of 2026-11-06, but yesterday was 2026-11-08 in "
         "the time zone of the data view.\n"
     ) in capsys.readouterr().out
+
+
+def test_the_event_text_says_and_can_raise_alerts_when_some_components_cannot(tmp_path, capsys):
+    db = _event_db(tmp_path)
+    store = Store.open(db)
+    rid = store.list_runs()[0]["run_id"]
+    store.add_components(
+        rid,
+        [
+            Component(
+                "variables/lookup",
+                "Lookup",
+                "dimension",
+                "dims",
+                None,
+                Column("variables/lookup", "metrics/occurrences", "variables/lookup"),
+                True,
+                source="lookup",
+                alerts=False,
+            )
+        ],
+    )
+    store.con.close()
+    assert _alerts(db, "--run", "1", "--format", "json") == 0
+    [run] = json.loads(capsys.readouterr().out)["runs"]
+    assert (
+        "of the 21 components that collected data and can raise alerts had"
+        in run["events"][0]["text"]
+    )

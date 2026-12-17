@@ -26,15 +26,24 @@ def _all_pages(client: Any, path: str, params: dict, what: str) -> list[dict]:
     rows: list[dict] = []
     page = 0
     while True:
-        body = client.get(path, {**params, "limit": PAGE_SIZE, "page": page}) or {}
+        body = client.get(path, {**params, "limit": PAGE_SIZE, "page": page})
+        if body is None:
+            body = {}
         content = body.get("content") if isinstance(body, dict) else None
         if not isinstance(body, dict) or not isinstance(content, (list, type(None))):
             raise unreadable(what)
         rows.extend(r for r in content or [] if isinstance(r, dict))
+        # lastPage true ends the list. Else totalPages says whether more pages follow. Without
+        # a page count, only a full page can have another one after it, so a list whose
+        # answers are wrong still ends.
         total = body.get("totalPages")
-        if not isinstance(total, int):
-            total = 0
-        if body.get("lastPage", True) or page + 1 >= total:
+        if body.get("lastPage") is True:
+            done = True
+        elif isinstance(total, int) and not isinstance(total, bool):
+            done = page + 1 >= total
+        else:
+            done = len(content or []) < PAGE_SIZE
+        if done:
             return rows
         page += 1
 

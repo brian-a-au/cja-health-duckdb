@@ -18,3 +18,11 @@ def test_controls_and_line_breaks_become_question_marks(text):
 
 def test_ordinary_text_stays_as_it_is():
     assert inert("Café 日本サイト evar1 [x]: 50%") == "Café 日本サイト evar1 [x]: 50%"
+
+
+def test_whole_cleans_every_string_of_an_answer_and_keeps_other_values():
+    from chd.text import whole
+
+    value = {"\ud800": ["a\udfff", 1, None, True, {"k": "ok"}]}
+    assert whole(value) == {"\ufffd": ["a\ufffd", 1, None, True, {"k": "ok"}]}
+    assert whole("plain") == "plain"

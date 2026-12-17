@@ -733,3 +733,16 @@ def test_a_short_api_error_keeps_its_whole_text():
     with pytest.raises(ApiError) as e:
         c.get("/x")
     assert str(e.value) == "Adobe API error 404 [not_found]: No such data view"
+
+
+def test_half_of_a_character_pair_in_an_answer_becomes_a_replacement_character():
+    # JSON can hold "\\ud83d" alone, e.g., a name cut in the middle of an emoji. DuckDB refuses
+    # such text, so one name would end the whole run.
+    import json
+
+    body = json.loads('{"content": [{"name": "Clicks \\ud83d"}, {"name": "\\ud83d\\ude00"}]}')
+    c, _, _ = make([(200, body, {})])
+    got = c.get("/data/dataviews/dv_1/metrics")
+    assert got == {"content": [{"name": "Clicks \ufffd"}, {"name": "\U0001f600"}]}
+    for row in got["content"]:
+        row["name"].encode("utf-8")

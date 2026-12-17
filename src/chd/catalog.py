@@ -253,7 +253,11 @@ def build_catalog(
                 schema_path=_text(r.get("schemaPath")),
                 source_field=_text(r.get("sourceFieldId")),
                 hidden=r.get("hidden") is True,
-                alerts=_alerts(source, is_time_dimension(r, kind), alerts_for),
+                # Only the standard time dimensions repeat the count of every event. A time
+                # field of a dataset, e.g., an order time, alerts like any other dimension.
+                alerts=_alerts(
+                    source, source == "standard" and is_time_dimension(r, kind), alerts_for
+                ),
             )
     sources = built_from(
         list(out.values()), {r["id"]: r for _kind, rows in kinds for r in _with_id(rows)}

@@ -83,8 +83,9 @@ LEFT JOIN used ON used.run_id = dv.run_id AND used.component_id = dv.component_i
 --   level.
 --
 -- sensitivity sets the width factor of the range: 'low' is 4/3 of 'normal' and 'high' is 2/3
--- of it. Each branch picks its factor with a CASE on sensitivity, in the place where chd 0.1.8
--- had the number, so 'normal' gives the same results as 0.1.8. The factors must match those of
+-- of it. Each branch picks its factor with a CASE on sensitivity, in the place where
+-- aa-health-duckdb has the number, so 'normal' gives the same results as aa-health-duckdb. The
+-- factors must match those of
 -- _METHODS in src/chd/summary.py. 'adobe' takes any of the three and does not change, because
 -- Adobe returns its range.
 --
@@ -122,6 +123,7 @@ dv AS (
     FROM daily_values d JOIN runs r USING (run_id)
     WHERE d.run_id = run_number AND d.day BETWEEN r.today - 91 AND r.today - 1
         AND NOT starts_with(d.component_id, 'individual/')
+        AND NOT starts_with(d.component_id, 'dataset/')
 ),
 -- The level of each day, for weekday-trend.
 leveled AS (

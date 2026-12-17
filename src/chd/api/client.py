@@ -17,6 +17,7 @@ from requests.adapters import HTTPAdapter
 
 from chd.api.auth import (
     CJA_BASE,
+    TEMPORARY_403,
     TEMPORARY_ERRORS,
     adobe_text,
     get_token,
@@ -26,7 +27,7 @@ from chd.api.auth import (
 )
 from chd.api.reports import INVALID_RESPONSE
 from chd.config import Credentials
-from chd.text import inert
+from chd.text import inert, whole
 
 log = logging.getLogger(__name__)
 
@@ -71,8 +72,6 @@ TIMEOUT = (10, 120)
 # allows 16. A worker without a kept connection would open a new one for each request.
 # test_client.py checks that this is not below the most workers the command allows.
 MAX_CONNECTIONS = 16
-# Adobe's "temporarily unavailable" code. It comes with HTTP 403 but clears on a retry.
-TEMPORARY_403 = "403025"
 NOT_JSON = "Adobe sent an answer that could not be read as JSON."
 # Network errors that are worth another try, the same as for the sign-in. ChunkedEncodingError
 # means the connection dropped while the answer was being read.
@@ -116,7 +115,7 @@ class Stopped(Exception):
 
 def _json_or_none(resp: Any) -> Any:
     try:
-        return resp.json()
+        return whole(resp.json())
     except ValueError:
         return None
 

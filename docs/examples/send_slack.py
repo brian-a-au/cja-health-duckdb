@@ -691,7 +691,8 @@ def main(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 1
-    # chd 0.1.12 and older give no events, also for a run without alerts.
+    # chd alerts gives the events of every run, also of a run without alerts. JSON without them
+    # does not come from chd alerts.
     if any("events" not in run for run in runs):
         print(NEEDS_CHD, file=sys.stderr)
         return 1
@@ -701,8 +702,8 @@ def main(argv: list[str]) -> int:
     for run in runs:
         if not run["alerts"]:
             print(f"No {new}alerts for {inert(run['data_view_id'])}.")
-        # chd 0.1.15 and older give no warning. An event without new alerts, with --new-only,
-        # still gets its message.
+        # A run may have no warning. An event without new alerts, with --new-only, still gets
+        # its message.
         if not (run["alerts"] or run.get("warning") or run["events"]):
             continue
         rules = (

@@ -294,7 +294,7 @@ def _flagged_by(method: str, label: str, sensitivity: str) -> str:
 
 def _since(a: dict) -> str:
     """Since when an alert has held, e.g., "since 2026-11-04, 8 days" or "new on 2026-11-11".
-    It is empty with chd 0.1.11, which does not give it."""
+    It is empty for an alert without these fields."""
     if "is_new" not in a:
         return ""
     if a["is_new"]:
@@ -320,9 +320,8 @@ def _rows(run: dict) -> list[tuple]:
     """The rows of one data view's alerts for the email: alert, name, ID, weekday average, actual,
     change in percent, since when it held, whether it is new, its data-view-wide event, and day.
     The new alerts come first. Then the alerts come by kind, and the large drops and spikes come
-    with the largest drop first. The event is None outside an event, and with chd 0.1.12 and
-    older, which do not give it. The field before the day names the derived fields listed under
-    it."""
+    with the largest drop first. The event is None outside an event. The field before the day
+    names the derived fields listed under it."""
     rows = []
     for a in run["alerts"]:
         pct = None if a["pct_vs_usual"] is None else _round(a["pct_vs_usual"] * 100, 1)
@@ -750,8 +749,8 @@ def main(argv: list[str]) -> int:
     warnings = {}
     new = "new " if args.new_only else ""
     for run in runs:
-        # chd 0.1.12 and older give no events, and chd 0.1.15 and older no warning. An event
-        # without new alerts, with --new-only, still gets its section.
+        # A run may have no events and no warning. An event without new alerts, with
+        # --new-only, still gets its section.
         if run["alerts"] or run.get("warning") or run.get("events"):
             sections.append(
                 (run["data_view_id"], run["data_view_name"] or run["data_view_id"], _rows(run))
