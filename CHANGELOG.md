@@ -2,7 +2,7 @@
 
 This file lists the changes in each release. The version numbers follow [Semantic Versioning](https://semver.org/). Until 1.0.0, a minor release, e.g., 0.2.0, may change the database layout or the command options. A patch release holds fixes and additions that break nothing. When a release changes the database layout, the tool asks you to start a new database file, and this file says so.
 
-## 0.1.0 (2026-12-16)
+## 0.1.0 (2026-12-17)
 
 The first release. `chd` checks the health of a Customer Journey Analytics data view. It started as a copy of [aa-health-duckdb](https://github.com/brian-a-au/aa-health-duckdb) 0.2.1, which checks an Adobe Analytics report suite.
 

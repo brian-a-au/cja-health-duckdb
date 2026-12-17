@@ -426,7 +426,7 @@ def test_write_report_keeps_the_report_of_a_run_from_another_file(tmp_path):
 
 
 def test_write_report_replaces_a_report_without_a_run_mark(tmp_path):
-    # Reports from 0.1.1 and earlier have no mark, so the run they belong to is not known.
+    # A report without the mark may belong to any run, so a new report replaces it.
     v = sample_view()
     name = f"chd_luma.prod_2026-11-07_run{v['run']['id']}.html"
     (tmp_path / name).write_text("<!doctype html><title>old</title>", encoding="utf-8")

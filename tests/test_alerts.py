@@ -226,10 +226,11 @@ def test_json_holds_the_run_and_every_column_of_the_macro(tmp_path, capsys):
     assert data["format_version"] == 1
     [run] = data["runs"]
     alerts = run.pop("alerts")
-    # chd 0.1.13 added the data view events. This run has none.
+    # This run has no data view events and no dataset events.
     events = run.pop("events")
+    dataset_events = run.pop("dataset_events")
     assert events == []
-    assert run.pop("dataset_events") == []
+    assert dataset_events == []
     assert run == {
         "run_id": 1,
         "data_view_id": "dv_1",
@@ -410,7 +411,6 @@ CSV_HEADER = [
     "days",
     "at_least",
     "is_new",
-    # chd 0.1.13 added the event of each alert.
     "event",
     # The derived fields whose alerts are listed under the alert.
     "also",
@@ -1002,13 +1002,13 @@ def _local(db, capsys):
     return code, json.loads(capsys.readouterr().out)["runs"][0]["alerts"]
 
 
-def test_a_file_with_the_views_of_0_1_8_gets_the_current_rules(tmp_path, capsys):
-    """0.1.8 wrote views version 4. Its macros take no sensitivity, and chd alerts must not
-    write to the file to get the current ones."""
+def test_a_file_with_views_without_sensitivity_gets_the_current_rules(tmp_path, capsys):
+    """A file with older views, version 4, whose macros take no sensitivity. chd alerts must
+    not write to the file to get the current ones."""
     new = _db(tmp_path / "new")
     old = tmp_path / "old.duckdb"
     shutil.copy(new, old)
-    views = (FIXTURES / "views_0_1_8.sql").read_text(encoding="utf-8")
+    views = (FIXTURES / "views_without_sensitivity.sql").read_text(encoding="utf-8")
     _with_old_views(old, views + "\nUPDATE views_version SET version = 4;")
     assert _local(old, capsys) == _local(new, capsys)
     assert _local(old, capsys)[0] == 0
@@ -1023,7 +1023,7 @@ def test_a_file_with_the_views_of_0_1_8_gets_the_current_rules(tmp_path, capsys)
 
 
 def test_a_file_without_any_views_gets_the_current_rules(tmp_path, capsys):
-    """chd 0.1.2 and earlier wrote no views and no views_version table."""
+    """A file without the views_version table gets the views too."""
     db = _db(tmp_path)
     expected = _local(db, capsys)
     _with_old_views(
@@ -1298,7 +1298,7 @@ def test_text_without_an_event_reads_as_before(tmp_path, capsys):
     out = capsys.readouterr().out
     assert out == with_option
     assert "Data-view-wide event" not in out and "Other alerts" not in out
-    # As in 0.1.12: the new alerts first, each part in the order of the macro.
+    # As without events: the new alerts first, each part in the order of the macro.
     drop, flag = (line.replace("13", "11").replace("14", "12") for line in OTHER_LINES)
     assert out.splitlines()[5:] == [drop, *[_zero_line(n) for n in _by_id(10)], flag]
 
@@ -1370,8 +1370,8 @@ def test_json_adds_the_events_and_keeps_every_alert(tmp_path, capsys):
             "2026-11-06. For all of them, this started on 2026-11-06, so it is new.",
         }
     ]
-    # Every alert stays in the list, in the order of 0.1.12. Without the new field, each one is
-    # what 0.1.12 gave.
+    # Every alert stays in the list, in the order it has without events. Without the event and
+    # also fields, each one has the fields it has without events.
     rows = _macro(db, 1)
     rows = [r for r in rows if r["is_new"]] + [r for r in rows if not r["is_new"]]
     assert len(run["alerts"]) == len(rows) == 14
@@ -1380,10 +1380,10 @@ def test_json_adds_the_events_and_keeps_every_alert(tmp_path, capsys):
         assert alert == {k: _plain(v) for k, v in row.items()}
     assert [a["event"] for a in run["alerts"]] == [None] + ["zero"] * 12 + [None]
     old = {k for k in run["alerts"][0] if k not in ("event", "also")}
-    assert old == set(ALERT_FIELDS_0_1_12)
+    assert old == set(ALERT_FIELDS_WITHOUT_EVENTS)
 
 
-ALERT_FIELDS_0_1_12 = (
+ALERT_FIELDS_WITHOUT_EVENTS = (
     "alert",
     "anomaly",
     "component_id",

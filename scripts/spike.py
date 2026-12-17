@@ -259,21 +259,29 @@ def column_totals(body: Any) -> list[float]:
     return [sum(float(r["data"][i] or 0) for r in rows) for i in range(width)]
 
 
+def _value_is_a_day(row: Any) -> bool:
+    """Whether the label of a row reads as a day, e.g., "Nov 6, 2026"."""
+    try:
+        datetime.strptime(row["value"], "%b %d, %Y")
+    except (KeyError, TypeError, ValueError):
+        return False
+    return True
+
+
+def _item_id_is_a_day(row: Any) -> bool:
+    """Whether the item ID of a row reads as a day in Adobe's form, e.g., "1261006"."""
+    try:
+        s = str(row["itemId"])
+        date(1900 + int(s[:3]), int(s[3:5]) + 1, int(s[5:7]))
+    except (KeyError, TypeError, ValueError):
+        return False
+    return True
+
+
 def day_rows(body: Any) -> dict:
     rows = body.get("rows") or [] if isinstance(body, dict) else []
-    by_value = by_item = 0
-    for row in rows:
-        try:
-            datetime.strptime(row["value"], "%b %d, %Y")
-            by_value += 1
-        except (KeyError, TypeError, ValueError):
-            pass
-        try:
-            s = str(row["itemId"])
-            date(1900 + int(s[:3]), int(s[3:5]) + 1, int(s[5:7]))
-            by_item += 1
-        except (KeyError, TypeError, ValueError):
-            pass
+    by_value = sum(1 for row in rows if _value_is_a_day(row))
+    by_item = sum(1 for row in rows if _item_id_is_a_day(row))
     sample = rows[0] if rows else {}
     return {
         "rows": len(rows),
