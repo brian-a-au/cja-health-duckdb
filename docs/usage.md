@@ -374,7 +374,7 @@ The command opens the database read-only, so it works while a `duckdb -readonly`
 Each alert line ends with since when the alert has held: "new on" the day for an alert that started on that day, e.g., "new on 2026-11-11", else the day it started and the number of days, e.g., "since 2026-11-09, 3 days". When the day before cannot be judged, the line says "or earlier" and "at least", e.g., "since 2026-11-05 or earlier, at least 7 days". [The report](report.md#new-and-ongoing-alerts) explains when that happens. The new alerts come first, in all three formats. The others follow in the order of the `alerts()` macro. A character in a name that could change how a terminal shows the text, e.g., a line break, shows as `?`. For the Web Store data view, which has a data-view-wide event of 10 large spikes:
 
 ```
-A large drop is more than 30% below the weekday average, and a large spike is more than 50% above it. The weekday average is the average of the same weekday in the 12 weeks before. Adobe's anomaly detection flags the unusual values.
+A large drop is more than 30% below the weekday average, and a large spike is more than 50% above it. The weekday average is the average of the same weekday in the 12 weeks before. A component that started later is averaged over its own weeks. Adobe's anomaly detection flags the unusual values.
 
 Run 2, Web Store (dv_webstore), status ok
 Alerts for 2026-11-11: 3 unusual values, 0 large drops, 10 large spikes, 0 drops to zero

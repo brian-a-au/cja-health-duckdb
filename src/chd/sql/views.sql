@@ -31,14 +31,35 @@ WITH dv AS (
     FROM daily_values d JOIN runs r USING (run_id)
     WHERE d.day BETWEEN r.today - 91 AND r.today - 1
 ),
-usual AS (
-    SELECT run_id, component_id, dayofweek(day) AS dow, sum(value) / 12 AS usual
+total AS (
+    SELECT run_id, component_id, dayofweek(day) AS dow, sum(value) AS total
     FROM dv WHERE day <= today - 8
     GROUP BY ALL
 ),
 used AS (
     SELECT run_id, component_id, min(day) FILTER (WHERE value <> 0) AS first_data
     FROM dv GROUP BY ALL
+),
+-- The weekday average of each of the last 7 days: the sum of the same weekday in the 12 weeks
+-- before it, divided by the weeks of them on or after the first day with data. A component
+-- that had data all along has 12. One that started later is divided by its own weeks, so that
+-- a steady new value is not a large spike. With fewer than 4 weeks, it has no weekday average
+-- yet, which is 0, as for no data. The 4 is MIN_WEEKS in src/chd/summary.py, which gives the
+-- page the same numbers. Change both together.
+avg AS (
+    SELECT dv.run_id, dv.component_id, dv.day, t.total,
+        least(12, greatest(0, datediff('day', used.first_data, dv.day) // 7)) AS weeks
+    FROM dv
+    LEFT JOIN total t ON t.run_id = dv.run_id AND t.component_id = dv.component_id
+        AND t.dow = dayofweek(dv.day)
+    LEFT JOIN used ON used.run_id = dv.run_id AND used.component_id = dv.component_id
+    WHERE dv.day >= dv.today - 7
+),
+usual AS (
+    SELECT run_id, component_id, day,
+        CASE WHEN weeks >= 12 THEN coalesce(total, 0) / 12
+            WHEN weeks >= 4 THEN coalesce(total, 0) / weeks ELSE 0 END AS usual
+    FROM avg
 )
 SELECT dv.run_id, dv.day, dv.day = dv.today - 1 AS is_yesterday,
     c.component_id, c.name, c.kind, c."group", c.number, c.metric_type,
@@ -52,10 +73,9 @@ SELECT dv.run_id, dv.day, dv.day = dv.today - 1 AS is_yesterday,
         AS anomaly,
     -- Only the last 7 days have a weekday average, from the 12 weeks before them. An older day
     -- falls inside those weeks, so it has none, as in the report.
-    CASE WHEN dv.day >= dv.today - 7 THEN coalesce(u.usual, 0) END AS usual,
+    u.usual,
     -- Rounded so that a drop of exactly the threshold is not "more than" it, as in the report.
-    CASE WHEN dv.day >= dv.today - 7 AND u.usual <> 0 THEN round(dv.value / u.usual - 1, 9) END
-        AS pct_vs_usual,
+    CASE WHEN u.usual <> 0 THEN round(dv.value / u.usual - 1, 9) END AS pct_vs_usual,
     coalesce(dv.value = 0, false) AS zero,
     used.first_data IS NULL AS unused,
     -- The first day with a value other than 0. A day before it is never an alert, e.g., the
@@ -64,7 +84,7 @@ SELECT dv.run_id, dv.day, dv.day = dv.today - 1 AS is_yesterday,
 FROM dv
 JOIN components c ON c.run_id = dv.run_id AND c.component_id = dv.component_id
 LEFT JOIN usual u ON u.run_id = dv.run_id AND u.component_id = dv.component_id
-    AND u.dow = dayofweek(dv.day)
+    AND u.day = dv.day
 LEFT JOIN used ON used.run_id = dv.run_id AND used.component_id = dv.component_id;
 
 -- The expected value, the expected range and the anomaly flag of each component and day of one

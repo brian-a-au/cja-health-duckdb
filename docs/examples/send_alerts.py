@@ -454,7 +454,8 @@ def build(
     rules = (
         f"A large drop is more than {_percent(threshold)} below the weekday average, and a "
         f"large spike is more than {_percent(spike)} above it. The weekday average is the "
-        f"average of the same weekday in the 12 weeks before. {flagged_by}"
+        "average of the same weekday in the 12 weeks before. A component that started later is "
+        f"averaged over its own weeks. {flagged_by}"
     )
     text = [subject, "", rules, ""]
     parts = [f"<p>{html.escape(subject)}. {html.escape(rules, quote=False)}</p>"]

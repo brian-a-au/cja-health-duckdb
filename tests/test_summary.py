@@ -119,13 +119,14 @@ def test_week_excludes_overlap(tmp_path):
         tmp_path,
         [_comp(cid, "Event 2", number=2)],
         [
+            _dv(cid, date(2026, 8, 8), 1.0),  # first baseline day, so 12 weeks of data
             _dv(cid, date(2026, 10, 30), 5.0),  # last baseline day
             _dv(cid, date(2026, 10, 31), 7.0),  # first week day
         ],
     )
     row = build_view(store, rid)["views"]["week"][0]
     assert row["value"] == 7
-    assert row["baseline"] == pytest.approx(5 / 12)
+    assert row["baseline"] == pytest.approx(6 / 12)
 
 
 def test_zero_baseline_no_pct(tmp_path):  # Review Focus 4
@@ -1854,6 +1855,13 @@ def _random_run(tmp_path):
             v = rnd.gauss(100, 3) * (rnd.choice([0.5, 1.5]) if rnd.random() < 0.05 else 1)
             gap = i == 10 and d == START + timedelta(days=40)
             vals.append(_dv(f"metrics/event{i}", d, math.nan if gap else v))
+    # Components that started 3, 5 and 9 weeks before yesterday, close to 100 and sometimes far
+    # from it. Their weekday average counts only their own weeks.
+    for i, weeks in ((11, 3), (12, 5), (13, 9)):
+        comps.append(_comp(f"metrics/event{i}", f"E{i}", number=i))
+        for d in _days(YESTERDAY - timedelta(days=7 * weeks), TODAY):
+            v = rnd.gauss(100, 3) * (rnd.choice([0.3, 2.5]) if rnd.random() < 0.15 else 1)
+            vals.append(_dv(f"metrics/event{i}", d, v))
     return _build(tmp_path, comps, vals)
 
 
@@ -2530,3 +2538,72 @@ def test_the_events_of_each_dataset_are_in_the_page_data(tmp_path):
 def test_a_run_without_datasets_has_none_in_the_page_data(tmp_path):
     store, rid = _quiet_run(tmp_path)
     assert build_view(store, rid)["datasets"] == {}
+
+
+def test_a_weekday_average_needs_4_weeks():
+    # views.sql cannot read MIN_WEEKS and writes the number itself.
+    from pathlib import Path
+
+    import chd
+    from chd.summary import MIN_WEEKS
+
+    sql = (Path(chd.__file__).parent / "sql" / "views.sql").read_text()
+    assert MIN_WEEKS == 4
+    assert f"WHEN weeks >= {MIN_WEEKS} THEN coalesce(total, 0) / weeks" in sql
+
+
+def _new_component(tmp_path, weeks, last):
+    """A component with 100 on every day since weeks weeks before yesterday, and last
+    yesterday."""
+    cid = "metrics/new"
+    vals = [_dv(cid, d, 100.0) for d in _days(YESTERDAY - timedelta(days=7 * weeks), YESTERDAY)]
+    vals[-1] = _dv(cid, YESTERDAY, last)
+    return _build(tmp_path, [_comp(cid, "New")], vals)
+
+
+def _macro_rows(store, rid):
+    return store.con.execute(
+        "SELECT usual, alert FROM alerts(?, for_day := ?)", [rid, YESTERDAY]
+    ).fetchall()
+
+
+def test_a_new_component_is_averaged_over_its_own_weeks(tmp_path):
+    # 5 weeks of 100: the weekday average is 500 / 5, not 500 / 12, so a steady value is not a
+    # large spike.
+    store, rid = _new_component(tmp_path, 5, 100.0)
+    view = build_view(store, rid)
+    [day] = view["views"]["day:2026-11-06"]
+    assert (day["baseline"], day["pct"]) == (100, 0)
+    assert view["alerts"] == [] and _macro_rows(store, rid) == []
+    usual = store.con.execute(
+        "SELECT usual FROM component_days WHERE run_id = ? AND is_yesterday", [rid]
+    ).fetchone()
+    assert usual == (100,)
+    # The average week is the sum of the 7 weekday averages. The first day of the week has 4
+    # weeks before it.
+    [week] = view["views"]["week"]
+    assert week["baseline"] == 700
+
+
+def test_a_new_component_with_a_real_spike_is_still_a_large_spike(tmp_path):
+    store, rid = _new_component(tmp_path, 5, 200.0)
+    view = build_view(store, rid)
+    [alert] = [a for a in view["alerts"] if a["day"] == "2026-11-06"]
+    assert (alert["usual"], alert["pct_vs_usual"]) == (100, 1)
+    assert _macro_rows(store, rid) == [(100, "large spike")]
+
+
+def test_a_component_with_fewer_than_4_weeks_has_no_weekday_average(tmp_path):
+    store, rid = _new_component(tmp_path, 3, 1000.0)
+    view = build_view(store, rid)
+    [day] = view["views"]["day:2026-11-06"]
+    assert (day["baseline"], day["pct"]) == (0, None)
+    [week] = view["views"]["week"]
+    assert (week["baseline"], week["pct"]) == (0, None)
+    assert view["alerts"] == [] and _macro_rows(store, rid) == []
+
+
+def test_a_drop_to_zero_of_a_new_component_is_still_an_alert(tmp_path):
+    store, rid = _new_component(tmp_path, 3, 0.0)
+    assert _macro_rows(store, rid) == [(0, "dropped to zero")]
+    assert [a["zero"] for a in build_view(store, rid)["alerts"]] == [True]
