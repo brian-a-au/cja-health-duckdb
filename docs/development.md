@@ -91,7 +91,14 @@ Run it before the change to see the problem, and again after the change to see i
 
 ## Release a new version
 
-The tool is published on PyPI as `cja-health-duckdb`. The first release, 0.1.0, is not out yet. The GitHub repository is private until then. The repository already has the two tag rulesets and the `pypi` environment that the release standard asks for. The branch rule for `main` and the trusted publisher on PyPI must be set up before the first tag is pushed. Pushing a signed tag `vX.Y.Z` starts `.github/workflows/release.yml`. The tag push publishes to PyPI with no further approval, so the tag is the release decision. Push it only after the maintainer gave the go for that exact commit on `main`. The workflow works like the release workflow of sdr-visualizer, and has six jobs. Each job runs only when the jobs before it passed:
+The tool is published on PyPI as `cja-health-duckdb`, from version 0.1.0. The GitHub repository is public. It has what the release standard asks for:
+
+- the two tag rulesets, described below
+- the `pypi` environment, which accepts only tags `v*.*.*`
+- a trusted publisher on PyPI for `release.yml` and the environment `pypi`
+- a branch rule for `main`, also for administrators. A change needs a pull request, the branch must be up to date, and every conversation must be resolved. No approving review is required. The required checks are `lint`, `actionlint`, `lockfile`, the five `test` jobs, the three `analyze` jobs of CodeQL, `dependabot-policy` and `dependency-review`, as in aa-health-duckdb.
+
+Pushing a signed tag `vX.Y.Z` starts `.github/workflows/release.yml`. The tag push publishes to PyPI with no further approval, so the tag is the release decision. Push it only after the maintainer gave the go for that exact commit on `main`. The workflow works like the release workflow of sdr-visualizer, and has six jobs. Each job runs only when the jobs before it passed:
 
 1. **checks** checks the tag and the code:
    - checks that the tagged commit is on `main`
@@ -161,7 +168,7 @@ This writes `docs/showcase.gif` and `docs/showcase.png`.
 
 ## The example report on GitHub Pages
 
-The example report, at `https://brian-a-au.github.io/cja-health-duckdb/` after the first release, is one whole report of the latest release, filled with the synthetic data of `scripts/make_showcase.py`. It uses no Adobe API, credential or customer data. To build it yourself, run:
+The example report, at `https://brian-a-au.github.io/cja-health-duckdb/`, is one whole report of the latest release, filled with the synthetic data of `scripts/make_showcase.py`. It uses no Adobe API, credential or customer data. To build it yourself, run:
 
 ```
 uv run python scripts/make_demo.py --out site
