@@ -10,7 +10,7 @@ import logging
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from importlib import metadata
 from typing import Any, Literal
@@ -23,7 +23,11 @@ from chd.api.reports import (
     INVALID_RESPONSE,
     MALFORMED,
     Column,
+    ColumnError,
+    DailyValue,
     MalformedResponse,
+    instances_body,
+    parse_instances,
     parse_items,
     parse_ranked,
     parse_trend,
@@ -39,6 +43,7 @@ from chd.catalog import (
     build_catalog,
     catalog_groups,
     datasets_of,
+    dimension_column,
     left_out_of,
 )
 from chd.config import ConfigError
@@ -59,6 +64,7 @@ ANOMALY_MESSAGE = (
 )
 
 INDIVIDUAL_PREFIX = "individual/"
+OCCURRENCES = "metrics/occurrences"
 # Adobe flags anomalies only when the credential is allowed to; these issue codes say it was not.
 NO_ANOMALY_CODES = ("anomaly_not_allowed", "anomaly_probe_failed")
 NETWORK_ERROR = "network_error"
@@ -139,8 +145,8 @@ def _tool_version() -> str:
 
 # The standard dimension whose items are the IDs of the datasets. The daily events of each
 # dataset are Occurrences with a breakdown filter on one item. A live check on 2026-12-15
-# showed that the sums of the datasets equal the total of Occurrences, also on a data view
-# that refused the exists segment.
+# showed that the sums of the datasets equal the total of Occurrences, also with a credential
+# that may not use segments.
 DATASET_DIMENSION = "variables/platformdatasetid"
 # The most datasets a run counts. A connection rarely has more.
 DATASET_LIMIT = 200
@@ -252,20 +258,17 @@ def probe_anomaly(
     return allowed
 
 
-# The code that CJA gives a column whose segment it refused, e.g., the segment that counts a
-# dimension. A live check on 2026-12-15 found a data view that refused it for every dimension,
-# while the same credential could use it on other data views.
-SEGMENT_REFUSED = "unauthorized_segment"
-
-
-def probe_segment(client: Any, data_view_id: str, window: RunWindow, column: Column) -> bool:
-    """One trend request for a dimension, which needs a segment. False when CJA refuses it.
+def probe_dimension_count(
+    client: Any, data_view_id: str, window: RunWindow, column: Column
+) -> bool:
+    """One report of a dimension, as a run counts it. False when Adobe refuses it.
 
     Any ApiError or network error is raised; callers decide how to report it.
     """
-    body = trend_body(data_view_id, window.trend_range(), [column], None, False)
-    _values, errors = parse_trend(client.post_report(body), [column])
-    return not any(e.error_code == SEGMENT_REFUSED for e in errors)
+    days = window.trend_days()
+    body = instances_body(data_view_id, days, column, None)
+    _values, errors = parse_instances(client.post_report(body), column, days)
+    return not errors
 
 
 def _probe(
@@ -286,9 +289,36 @@ def _probe(
     return True, answer
 
 
-def _batches(columns: list[Column], size: int) -> list[list[Column]]:
+# The most derived fields that CJA accepts in one report request. A live check on 2026-12-16
+# showed that a request with 7 answered every column with invalid_data: "Maximum of 5 metrics
+# and dimensions from derived fields are allowed in a reporting request."
+DERIVED_PER_REQUEST = 5
+
+
+def _batches(
+    columns: list[Column], size: int, derived: frozenset[str] = frozenset()
+) -> list[list[Column]]:
+    """The columns in batches of at most size, each with at most DERIVED_PER_REQUEST of the
+    columns whose IDs are in derived. The order of the columns stays."""
     size = max(1, size)
-    return [columns[i : i + size] for i in range(0, len(columns), size)]
+    out: list[list[Column]] = []
+    held = 0
+    for col in columns:
+        is_derived = col.component_id in derived
+        if not out or len(out[-1]) >= size or (is_derived and held >= DERIVED_PER_REQUEST):
+            out.append([])
+            held = 0
+        out[-1].append(col)
+        held += is_derived
+    return out
+
+
+def trend_batches(components: list[Component], size: int) -> int:
+    """How many daily trend requests a run makes for the metrics of the catalog, after the
+    anomaly probe's first column."""
+    metrics = [c.column for c in components if not c.column.exists_dimension]
+    derived = frozenset(c.id for c in components if c.source == "derived")
+    return 1 + len(_batches(metrics[1:], size, derived)) if metrics else 0
 
 
 @contextmanager
@@ -418,22 +448,30 @@ def _run(
     if not catalog:
         issue("permissions", None, "no_components", NO_COMPONENTS_MESSAGE)
 
-    columns = [c.column for c in catalog]
+    # A metric is in the daily trends. A dimension is counted by its instances, with one report
+    # of the dimension each.
+    columns = [c.column for c in catalog if not c.column.exists_dimension]
+    derived = frozenset(c.id for c in catalog if c.source == "derived")
+    counted = [c.column for c in catalog if c.column.exists_dimension]
     anomaly = True
     rest = columns
-    if columns:
+    if catalog:
+        # Without a metric, e.g., with --include "variables/*", the probe asks for Occurrences,
+        # because the trends of the datasets still need to know whether anomaly detection is
+        # allowed. Its values are then not stored.
+        probe = columns[0] if columns else Column(OCCURRENCES, OCCURRENCES)
         try:
-            allowed, answer = _probe(client, opts.data_view_id, window, columns[0], opts.segment_id)
+            allowed, answer = _probe(client, opts.data_view_id, window, probe, opts.segment_id)
         except (ApiError, SignInUnavailable, requests.RequestException) as e:
             anomaly = False
             issue("permissions", None, "anomaly_probe_failed", _probe_failed_message(e))
         else:
-            if allowed:
+            if allowed and columns:
                 # The probe asked for the trend of the first column, as a batch of that column
                 # alone would. Store its answer and leave the column out of the batches.
                 value_count += _store_batch(store, run_id, columns[:1], lambda: answer, issue)
                 rest = columns[1:]
-            else:
+            elif not allowed:
                 anomaly = False
                 issue("permissions", None, "anomaly_not_allowed", ANOMALY_MESSAGE)
 
@@ -449,6 +487,9 @@ def _run(
     )
 
     datasets = _dataset_columns(client, opts, window, issue) if dataset_dimension else []
+    days = window.trend_days()
+    in_catalog = next((c.column for c in catalog if c.id == opts.dimension), None)
+    pair_dimension = in_catalog or pair_dimension_column(client, data_view_id, opts.dimension)
     with _pool(opts.workers, client) as pool:
         dataset_futures: list[tuple[list[Column], Future]] = [
             (
@@ -468,10 +509,14 @@ def _run(
                     trend_body(data_view_id, window.trend_range(), batch, seg, anomaly),
                 ),
             )
-            for batch in _batches(rest, opts.batch_size)
+            for batch in _batches(rest, opts.batch_size, derived)
+        ]
+        count_futures: list[tuple[Column, Future]] = [
+            (col, pool.submit(client.post_report, instances_body(data_view_id, days, col, seg)))
+            for col in counted
         ]
         trend_col, ind_futures = _submit_pair(
-            pool, client, data_view_id, seg, window, anomaly, opts.dimension, opts.metric, pair
+            pool, client, data_view_id, seg, window, anomaly, pair_dimension, opts.metric, pair
         )
 
         # Results are written here, on the calling thread, in submission order.
@@ -481,18 +526,55 @@ def _run(
             progress(f"Daily trends: {done} of {total} requests done.")
             value_count += _store_batch(store, run_id, batch, fut.result, issue)
 
+        for done, (col, fut) in enumerate(count_futures, start=1):
+            wait([fut])
+            progress(f"Dimension counts: {done} of {len(count_futures)} requests done.")
+            value_count += _store_batch(
+                store,
+                run_id,
+                [col],
+                fut.result,
+                issue,
+                parse=_instances_of(col, days),
+            )
+
         # The events of each dataset check no component, so they do not count in value_count.
         for batch, fut in dataset_futures:
             wait([fut])
             _store_batch(store, run_id, batch, fut.result, issue, scope="dataset")
 
         label = _pair_label(opts.dimension_name or opts.dimension, opts.metric_name or opts.metric)
-        _store_pair(store, run_id, pair, trend_col, ind_futures, label, issue, progress)
+        _store_pair(store, run_id, pair, trend_col, days, ind_futures, label, issue, progress)
 
     # The pair checks no component, so a run whose only values are the pair's trend is failed.
     if value_count == 0:
         return "failed"
     return "partial" if issue_count else "ok"
+
+
+def _instances_of(
+    column: Column, days: list[date]
+) -> Callable[[Any], tuple[list[DailyValue], list[ColumnError]]]:
+    """The parser of an answer to instances_body for the column."""
+
+    def parse(resp: Any) -> tuple[list[DailyValue], list[ColumnError]]:
+        return parse_instances(resp, column, days)
+
+    return parse
+
+
+def pair_dimension_column(client: Any, data_view_id: str, dimension: str) -> Column:
+    """The column that counts the dimension of a pair, from the data view's list of dimensions.
+
+    The list says how the data view names the item without a value. When the list cannot be
+    read, the column uses the name "No value", which most data views keep.
+    """
+    try:
+        rows = component_rows(client, data_view_id, "dimension")
+    except (ApiError, SignInUnavailable, requests.RequestException):
+        rows = []
+    row = next((r for r in rows if isinstance(r, dict) and r.get("id") == dimension), None)
+    return dimension_column(dimension, row)
 
 
 def _store_batch(
@@ -502,14 +584,16 @@ def _store_batch(
     answer: Callable[[], Any],
     issue: Callable[[str, str | None, str, str], None],
     scope: str = "column",
+    parse: Callable[[Any], tuple[list[DailyValue], list[ColumnError]]] | None = None,
 ) -> int:
     """Write one trend batch on the calling thread, and return the number of daily values.
 
     answer gives Adobe's answer or raises the error of the request, e.g., Future.result.
     scope is the scope of its issues: "column" for components and "dataset" for datasets.
+    parse reads the answer. The default reads a daily trend of the batch.
     """
     try:
-        values, errors = parse_trend(answer(), batch)
+        values, errors = (parse or (lambda r: parse_trend(r, batch)))(answer())
     except ApiError as e:
         code = e.error_code or f"http_{e.status}"
         for col in batch:
@@ -584,18 +668,30 @@ def _submit_pair(
     seg: str | None,
     window: RunWindow,
     anomaly: bool,
-    dimension: str,
+    dimension: Column,
     metric: str,
     pair: int,
 ) -> tuple[Column, dict[PairKind, Future]]:
-    """Start the 3 requests of one pair: top 100 twice and the daily trend."""
-    trend_col = Column(pair_series_id(pair), metric, exists_dimension=dimension)
+    """Start the 3 requests of one pair: top 100 twice and the daily trend.
+
+    dimension is the column that counts the dimension. With Occurrences, the daily trend counts
+    the events where the dimension has a value, as the dimension's own count does. Any other
+    metric may count a session or a person once over events with and without a value, so the
+    total less the item without a value would be wrong. Its daily trend is the metric alone.
+    """
+    sid = pair_series_id(pair)
+    dim = dimension.component_id
+    trend: dict
+    if metric == OCCURRENCES:
+        trend_col = replace(dimension, component_id=sid)
+        trend = instances_body(data_view_id, window.trend_days(), trend_col, seg)
+    else:
+        trend_col = Column(sid, metric)
+        trend = trend_body(data_view_id, window.trend_range(), [trend_col], seg, anomaly)
     bodies: dict[PairKind, dict] = {
-        "current": top_items_body(data_view_id, window.yesterday_range(), dimension, metric, seg),
-        "historical": top_items_body(
-            data_view_id, window.historical_range(), dimension, metric, seg
-        ),
-        "trend": trend_body(data_view_id, window.trend_range(), [trend_col], seg, anomaly),
+        "current": top_items_body(data_view_id, window.yesterday_range(), dim, metric, seg),
+        "historical": top_items_body(data_view_id, window.historical_range(), dim, metric, seg),
+        "trend": trend,
     }
     return trend_col, {k: pool.submit(client.post_report, b) for k, b in bodies.items()}
 
@@ -605,6 +701,7 @@ def _store_pair(
     run_id: int,
     pair: int,
     trend_col: Column,
+    days: list[date],
     futures: dict[PairKind, Future],
     label: str,
     issue: Callable[[str, str | None, str, str], None],
@@ -636,7 +733,11 @@ def _store_pair(
             if kind in ("current", "historical"):
                 ranked, _total = parse_ranked(resp)
             else:
-                values, errors = parse_trend(resp, [trend_col])
+                values, errors = (
+                    parse_instances(resp, trend_col, days)
+                    if trend_col.exists_dimension
+                    else parse_trend(resp, [trend_col])
+                )
         except MalformedResponse:
             issue("individual", cid, INVALID_RESPONSE, f"{what}: {MALFORMED}")
             continue
@@ -699,6 +800,7 @@ def add_pair(
     }
     anomaly = not codes.intersection(NO_ANOMALY_CODES)
     window = RunWindow.for_today(run["today"])
+    column = pair_dimension_column(client, run["data_view_id"], dimension)
     pair = store.add_pair(run_id, dimension, metric, dimension_name, metric_name, metric_type)
     problems = 0
 
@@ -717,12 +819,12 @@ def add_pair(
                 run["segment_id"],
                 window,
                 anomaly,
-                dimension,
+                column,
                 metric,
                 pair,
             )
             _values, stored = _store_pair(
-                store, run_id, pair, trend_col, futures, label, issue, progress
+                store, run_id, pair, trend_col, window.trend_days(), futures, label, issue, progress
             )
     except BaseException:
         # A pair that stopped part way, e.g. on Ctrl-C or a failed sign-in, would block a retry

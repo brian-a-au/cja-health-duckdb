@@ -6,7 +6,7 @@ import math
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 MALFORMED = "Adobe sent an answer in a form that the tool could not read."
@@ -40,14 +40,30 @@ def _count(value: Any) -> float:
     return number
 
 
+# The item that a dimension report gives the events without a value of the dimension. Its label
+# is "No value" unless the data view renames it. A text dimension gives it the item ID
+# "No value". A dimension of numbers or times gives it one of the NUMBER_NONE_IDS. A live check
+# on 2026-12-16 found 9223372036854775808 for decimal and whole numbers, and 0 for a time.
+NO_VALUE = "No value"
+NUMBER_NONE_IDS = ("9223372036854775808", "0")
+
+
 @dataclass(frozen=True)
 class Column:
     component_id: str
     metric_id: str
+    # A dimension. The column then counts the metric on the events where the dimension has a
+    # value: its instances. A report of the dimension gives them, with no segment. See
+    # instances_body.
     exists_dimension: str | None = None
     # A dimension and one of its item IDs. The metric then counts only that item, e.g., the
-    # events of one dataset. CJA allows this breakdown filter also where it refuses the exists segment.
+    # events of one dataset. CJA allows this breakdown filter also for a credential that may not
+    # use segments.
     item: tuple[str, str] | None = None
+    # How a report of exists_dimension names the item of the events without a value: its
+    # label, and the item IDs that it may have.
+    none_label: str = NO_VALUE
+    none_ids: tuple[str, ...] = (NO_VALUE,)
 
 
 @dataclass
@@ -80,18 +96,6 @@ def _global_filters(date_range: str, segment_id: str | None) -> list[dict]:
 NONES_BEHAVIOR = "return-nones"
 
 
-def _exists_definition(dimension: str) -> dict:
-    return {
-        "func": "segment",
-        "version": [1, 0, 0],
-        "container": {
-            "func": "container",
-            "context": "event",
-            "pred": {"func": "exists", "val": {"func": "attr", "name": dimension}},
-        },
-    }
-
-
 def trend_body(
     data_view_id: str,
     date_range: str,
@@ -102,18 +106,10 @@ def trend_body(
     metrics: list[dict] = []
     metric_filters: list[dict] = []
     for i, col in enumerate(columns):
-        metric: dict = {"columnId": str(i), "id": col.metric_id}
         if col.exists_dimension:
-            fid = f"f{i}"
-            metric["filters"] = [fid]
-            metric_filters.append(
-                {
-                    "id": fid,
-                    "type": "segment",
-                    "segmentDefinition": _exists_definition(col.exists_dimension),
-                }
-            )
-        elif col.item:
+            raise ValueError("A column that counts a dimension needs instances_body.")
+        metric: dict = {"columnId": str(i), "id": col.metric_id}
+        if col.item:
             fid = f"f{i}"
             metric["filters"] = [fid]
             dimension, item_id = col.item
@@ -130,6 +126,41 @@ def trend_body(
         "metricContainer": container,
         "dimension": "variables/daterangeday",
         "settings": {"limit": 400, "dimensionSort": "asc", "includeAnomalyDetection": anomaly},
+    }
+
+
+def _day_range(day: date) -> str:
+    return f"{day.isoformat()}T00:00:00.000/{(day + timedelta(days=1)).isoformat()}T00:00:00.000"
+
+
+def instances_body(
+    data_view_id: str, days: list[date], column: Column, segment_id: str | None
+) -> dict:
+    """A report of the column's dimension, with one column of its metric for each day.
+
+    The total of a day's column counts the metric on every event of that day. The item without
+    a value counts it on the events where the dimension has no value. The difference is the
+    instances of the dimension, as Adobe Analytics counts an eVar. It needs no segment, so a
+    credential that may not use segments can count it. The search asks only for the item
+    without a value, so it is in the answer however many items the dimension has.
+    """
+    if not column.exists_dimension or not days:
+        raise ValueError("instances_body needs a column that counts a dimension, and days.")
+    metrics = [
+        {"columnId": str(i), "id": column.metric_id, "filters": [f"d{i}"]} for i in range(len(days))
+    ]
+    filters = [
+        {"id": f"d{i}", "type": "dateRange", "dateRange": _day_range(day)}
+        for i, day in enumerate(days)
+    ]
+    whole = f"{days[0].isoformat()}T00:00:00.000/{(days[-1] + timedelta(days=1)).isoformat()}T00:00:00.000"
+    return {
+        "dataId": data_view_id,
+        "globalFilters": _global_filters(whole, segment_id),
+        "metricContainer": {"metrics": metrics, "metricFilters": filters},
+        "dimension": column.exists_dimension,
+        "search": {"itemIds": list(column.none_ids)},
+        "settings": {"limit": 50, "page": 0, "nonesBehavior": NONES_BEHAVIOR},
     }
 
 
@@ -302,6 +333,46 @@ def _trend(resp: dict, columns: list[Column]) -> tuple[list[DailyValue], list[Co
     return values, errors
 
 
+def _instances(
+    resp: dict, column: Column, days: list[date]
+) -> tuple[list[DailyValue], list[ColumnError]]:
+    refused = (resp.get("columns") or {}).get("columnErrors") or []
+    if refused:
+        e = refused[0]
+        return [], [
+            ColumnError(
+                column.component_id,
+                _text(e.get("errorCode") or ""),
+                _text(e.get("errorDescription") or ""),
+            )
+        ]
+    n = len(days)
+    place = _places(resp.get("columns") or {}, n, set())
+    if len(place) != n:
+        raise ValueError("one column for each day")
+
+    def by_day(data: Any) -> list[float]:
+        if not isinstance(data, list) or len(data) != n:
+            raise ValueError("one value for each day")
+        return [_count(data[place[i]]) for i in range(n)]
+
+    totals = by_day(resp["summaryData"]["totals"])
+    nones = [0.0] * n
+    # The item without a value has the label that the data view gives it and one of the IDs
+    # that the search asked for. A real item with the same text has another ID.
+    for row in resp.get("rows") or []:
+        if _text(row["value"]) == column.none_label and _text(row["itemId"]) in column.none_ids:
+            nones = by_day(row["data"])
+            break
+    values = []
+    for day, total, none in zip(days, totals, nones, strict=True):
+        # The column counts events, and no day has more events without a value than events.
+        if none > total:
+            raise ValueError("more events without a value than events")
+        values.append(DailyValue(column.component_id, day, total - none, None, None, None, None))
+    return values, []
+
+
 def _ranked(resp: dict) -> tuple[list[tuple[int, str, float]], int]:
     rows = [
         (n, _text(r["value"]), _count(r["data"][0]))
@@ -320,6 +391,17 @@ def parse_trend(resp: dict, columns: list[Column]) -> tuple[list[DailyValue], li
     """The daily values of a trend answer, and the columns that Adobe refused."""
     with _checked():
         return _trend(resp, columns)
+
+
+def parse_instances(
+    resp: dict, column: Column, days: list[date]
+) -> tuple[list[DailyValue], list[ColumnError]]:
+    """The daily instances of an answer to instances_body, and the error when Adobe refused it.
+
+    A dimension report gives no expected values or anomaly flags, so they stay empty.
+    """
+    with _checked():
+        return _instances(resp, column, days)
 
 
 def parse_ranked(resp: dict) -> tuple[list[tuple[int, str, float]], int]:

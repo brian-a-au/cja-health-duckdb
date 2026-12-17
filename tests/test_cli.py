@@ -11,14 +11,14 @@ import duckdb
 import pytest
 from fakes import (
     ApiError,
-    exists_dims,
     fake_for,
+    instances_response,
     is_anomaly_trend,
+    is_instances,
     is_trend,
     paged,
     restricted_dimensions,
     restricted_metrics,
-    trend_response,
 )
 
 from chd import cli
@@ -85,7 +85,7 @@ def test_run_failed_exit_code(tmp_path, cfg):
         "dv_1",
         metric_list(3),
         custom_dims(),
-        posts=[(is_trend, ApiError(403, "no", "invalid_access"))],
+        posts=[(lambda b: is_trend(b) or is_instances(b), ApiError(403, "no", "invalid_access"))],
     )
     code = main(
         args(
@@ -311,7 +311,7 @@ def test_check_anomaly_denied(tmp_path, cfg, capsys):
         "dv_1",
         metric_list(3),
         custom_dims(),
-        posts=[(is_trend, ApiError(403, "no", "invalid_access"))],
+        posts=[(lambda b: is_trend(b) or is_instances(b), ApiError(403, "no", "invalid_access"))],
     )
     code = main(
         ["check", "--config", str(cfg), "--data-view", "dv_1"],
@@ -2001,7 +2001,8 @@ def test_individual_with_problems_exits_3(tmp_path, cfg, capsys):
     )
     fake.posts = [
         (
-            lambda b: "variables/dim1" in str(b) and "metrics/metric1" in str(b),
+            # Only the pair's 3 requests come after the run.
+            lambda b: "metrics/metric1" in str(b),
             ApiError(400, "bad", "invalid"),
         )
     ]
@@ -2302,7 +2303,7 @@ def test_a_failed_run_keeps_the_new_database_with_its_run(tmp_path, cfg):
         "dv_1",
         metric_list(3),
         custom_dims(),
-        posts=[(is_trend, ApiError(403, "no", "invalid_access"))],
+        posts=[(lambda b: is_trend(b) or is_instances(b), ApiError(403, "no", "invalid_access"))],
     )
     db = tmp_path / "new" / "t.duckdb"
     argv = _run_args("--config", str(cfg), "--db", str(db), "--out", str(tmp_path / "o"))
@@ -2526,13 +2527,30 @@ def test_dry_run_prints_each_component_and_the_requests_and_writes_nothing(tmp_p
     assert not any(line.startswith("    ") and "variables/" in line for line in lines)
     assert "The data view has no Dataset ID dimension" in out
     n = len(restricted_metrics())
-    batches = -(-n // 10)
+    # The anomaly probe asks for the first metric alone, and one batch holds the others.
+    batches = 2
     assert f"{n} components, {n} of them can raise alerts." in out
-    assert f"{batches + 3} report requests: {batches} for the daily trends in batches of 10" in out
+    assert (
+        f"{batches + 3} report requests: {batches} for the daily trends of the metrics in "
+        "batches of at most 10, 0 to count the dimensions, one for each, and 3 for the Individual"
+    ) in " ".join(out.split())
     n_out = len(restricted_dimensions())
     assert f"--include or --exclude leaves out {n_out} components. The report lists them." in out
     assert not any(c[0] == "POST" for c in fake.calls)
     assert not (tmp_path / "t.duckdb").exists()
+
+
+def test_dry_run_counts_one_report_for_each_dimension(tmp_path, cfg, capsys):
+    fake = fake_for("dv_1", metric_list(25), custom_dims())
+    argv = args(tmp_path, cfg, "run", "--data-view", "dv_1", "--dry-run", "--batch-size", "10")
+    assert main(argv, client_factory=lambda c: fake) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    n = len(custom_dims())
+    assert (
+        # metric_list(25) also holds Occurrences: the probe, then 3 batches of the other 25.
+        f"{4 + n + 3} report requests: 4 for the daily trends of the metrics in batches of at most 10, "
+        f"{n} to count the dimensions, one for each,"
+    ) in out
 
 
 def test_dry_run_says_when_the_dataset_names_cannot_be_read(tmp_path, cfg, capsys):
@@ -2574,19 +2592,20 @@ def test_alerts_for_refuses_an_unknown_kind(tmp_path, cfg, capsys):
 
 
 def _refuses_dimensions(body):
-    """CJA's answer on a data view that refuses the segment that counts a dimension."""
-    refused = {i: "unauthorized_segment" for i, d in enumerate(exists_dims(body)) if d}
-    return trend_response(body, column_errors=refused)
+    """CJA's answer on a data view that refuses the report that counts a dimension."""
+    return instances_response(body, column_error="unauthorized_dimension")
 
 
 def test_check_says_when_dimensions_cannot_be_counted(cfg, capsys):
-    fake = fake_for("dv_1", metric_list(3), custom_dims(), posts=[(is_trend, _refuses_dimensions)])
+    fake = fake_for(
+        "dv_1", metric_list(3), custom_dims(), posts=[(is_instances, _refuses_dimensions)]
+    )
     code = main(
         ["check", "--config", str(cfg), "--data-view", "dv_1"], client_factory=lambda c: fake
     )
     out = capsys.readouterr().out
     assert "Dimension counts: not allowed" in out
-    assert "may lack the Segment Creation permission, under Reporting Tools." in out
+    assert "Adobe refused the report that chd uses to count a dimension" in out
     assert code == 5
 
 
@@ -2600,13 +2619,10 @@ def test_check_says_when_dimensions_can_be_counted(cfg, capsys):
     assert code == 0
 
 
-def test_check_says_when_the_segment_test_fails(cfg, capsys):
-    def fails(body):
-        if exists_dims(body)[0]:
-            raise ApiError(500, "down", None)
-        return trend_response(body)
-
-    fake = fake_for("dv_1", metric_list(3), custom_dims(), posts=[(is_trend, fails)])
+def test_check_says_when_the_dimension_count_test_fails(cfg, capsys):
+    fake = fake_for(
+        "dv_1", metric_list(3), custom_dims(), posts=[(is_instances, ApiError(500, "down", None))]
+    )
     code = main(
         ["check", "--config", str(cfg), "--data-view", "dv_1"], client_factory=lambda c: fake
     )
@@ -2614,13 +2630,38 @@ def test_check_says_when_the_segment_test_fails(cfg, capsys):
     assert code == 5
 
 
+def test_check_says_when_the_dimension_count_answer_cannot_be_read(cfg, capsys):
+    fake = fake_for("dv_1", metric_list(3), custom_dims(), posts=[(is_instances, {"rows": []})])
+    code = main(
+        ["check", "--config", str(cfg), "--data-view", "dv_1"], client_factory=lambda c: fake
+    )
+    assert "Dimension counts: could not be tested (MalformedResponse)" in capsys.readouterr().out
+    assert code == 5
+
+
+def test_a_refused_segment_is_not_called_a_refused_dimension(tmp_path, cfg, capsys):
+    fake = fake_for(
+        "dv_1",
+        metric_list(3),
+        custom_dims(),
+        posts=[
+            (is_instances, lambda b: instances_response(b, column_error="unauthorized_segment"))
+        ],
+    )
+    argv = args(tmp_path, cfg, "run", "--data-view", "dv_1", "--date", "2026-11-07")
+    main([*argv, "--out", str(tmp_path / "o")], client_factory=lambda c: fake)
+    assert "Adobe refused the report" not in capsys.readouterr().out
+
+
 def test_run_warns_when_dimensions_are_refused(tmp_path, cfg, capsys):
-    fake = fake_for("dv_1", metric_list(3), custom_dims(), posts=[(is_trend, _refuses_dimensions)])
+    fake = fake_for(
+        "dv_1", metric_list(3), custom_dims(), posts=[(is_instances, _refuses_dimensions)]
+    )
     argv = args(tmp_path, cfg, "run", "--data-view", "dv_1", "--date", "2026-11-07")
     code = main([*argv, "--out", str(tmp_path / "o")], client_factory=lambda c: fake)
     out = capsys.readouterr().out
     n = len(custom_dims())
-    assert f"Warning: Adobe refused the segment for {n} dimensions." in out
+    assert f"Warning: Adobe refused the report for {n} dimensions." in out
     assert code == EXIT_CODES["partial"]
 
 
