@@ -42,6 +42,7 @@ from chd.api.auth import (
     failed_step,
 )
 from chd.api.client import SIGN_IN_AGAIN, AdobeClient, ApiError
+from chd.api.reports import Column, MalformedResponse
 from chd.catalog import ALERT_CHOICES, Selection, is_time_dimension
 from chd.config import (
     MASK,
@@ -62,16 +63,16 @@ from chd.fetch import (
     DEFAULT_WORKERS,
     DIST_NAME,
     NO_DATASET_NAMES_MESSAGE,
-    SEGMENT_REFUSED,
     RunOptions,
     add_pair,
     data_view_name,
     data_view_zone,
     fetch_catalog,
     probe_anomaly,
-    probe_segment,
+    probe_dimension_count,
     read_catalog,
     run_fetch,
+    trend_batches,
 )
 from chd.fetch import _tool_version as tool_version
 from chd.lookup import (
@@ -170,17 +171,15 @@ SIGN_IN_AGAIN_FAILED = "The tool could not sign in again during the checks."
 ACCESS_FIX = (
     "Fix: in the Adobe Admin Console, add the OAuth Server-to-Server credential's technical "
     "account to a CJA product profile that includes this data view's metrics and dimensions "
-    "and allows anomaly detection and Segment Creation. Changes in the Admin Console can take a "
-    "while to reach "
+    "and allows anomaly detection. Changes in the Admin Console can take a while to reach "
     "Customer Journey Analytics, so wait a little and run this check again."
 )
 
-# chd counts a dimension with a segment that it sends in each request. CJA can refuse it.
-SEGMENT_REFUSED_TEXT = (
-    "Adobe refused the segment that chd uses to count a dimension, so a run cannot check the "
-    "dimensions of this data view. The metrics are still checked. The product profile that "
-    "gives the credential this data view may lack the Segment Creation permission, under "
-    "Reporting Tools."
+# chd counts a dimension with a report of the dimension. CJA can refuse it.
+DIMENSION_REFUSED_TEXT = (
+    "Adobe refused the report that chd uses to count a dimension. A run does not check a "
+    "dimension whose report Adobe refuses, and it still checks the metrics. The product "
+    "profile probably hides those dimensions."
 )
 
 # The data view lacks the standard dataset ID dimension, so a run cannot count the events of
@@ -952,8 +951,13 @@ def _access(
         print("No dimensions or metrics of this data view are visible to this credential.")
     window = RunWindow.for_today(today_in_zone(data_view_zone(data_view), datetime.now(UTC)))
     if catalog:
+        # Anomaly detection comes with a daily trend of a metric. A dimension has none.
+        probe = next(
+            (c.column for c in catalog if c.kind == "metric"),
+            Column("metrics/occurrences", "metrics/occurrences"),
+        )
         try:
-            allowed = probe_anomaly(client, args.data_view, window, catalog[0].column)
+            allowed = probe_anomaly(client, args.data_view, window, probe)
         except (ApiError, SignInUnavailable, requests.RequestException) as e:
             # Only the exception type: messages can carry URLs.
             print(f"Anomaly detection: could not be tested ({type(e).__name__})")
@@ -969,8 +973,8 @@ def _access(
     dimension = next((c for c in catalog if c.kind == "dimension"), None)
     if dimension is not None:
         try:
-            counted = probe_segment(client, args.data_view, window, dimension.column)
-        except (ApiError, SignInUnavailable, requests.RequestException) as e:
+            counted = probe_dimension_count(client, args.data_view, window, dimension.column)
+        except (ApiError, SignInUnavailable, requests.RequestException, MalformedResponse) as e:
             # Only the exception type: messages can carry URLs.
             print(f"Dimension counts: could not be tested ({type(e).__name__})")
             untested = True
@@ -980,7 +984,7 @@ def _access(
             print("Dimension counts: allowed" if counted else "Dimension counts: not allowed")
             if not counted:
                 ok = False
-                print(SEGMENT_REFUSED_TEXT)
+                print(DIMENSION_REFUSED_TEXT)
     if not ok:
         print(ACCESS_FIX)
         return ACCESS_MISSING
@@ -1160,15 +1164,16 @@ def _run_data_view(args: argparse.Namespace, client: Any, store: Store, data_vie
     refused = store.con.execute(
         "SELECT count(DISTINCT i.component_id) FROM issues i JOIN components c"
         " ON c.run_id = i.run_id AND c.component_id = i.component_id"
-        " WHERE i.run_id = ? AND i.code = ? AND c.kind = 'dimension'",
-        [run_id, SEGMENT_REFUSED],
+        " WHERE i.run_id = ? AND starts_with(i.code, 'unauthorized_')"
+        " AND i.code <> 'unauthorized_segment' AND c.kind = 'dimension'",
+        [run_id],
     ).fetchone()
     if refused and refused[0]:
         n = refused[0]
         print(
-            f"Warning: Adobe refused the segment for {n} {'dimension' if n == 1 else 'dimensions'}."
+            f"Warning: Adobe refused the report for {n} {'dimension' if n == 1 else 'dimensions'}."
         )
-        print(f"  {SEGMENT_REFUSED_TEXT}")
+        print(f"  {DIMENSION_REFUSED_TEXT}")
     drops = component_drops(store, run_id)
     if drops:
         print("Warning: this run sees fewer components than the run before it.")
@@ -1231,13 +1236,15 @@ def _dry_run(args: argparse.Namespace, factory: Callable[..., Any]) -> int:
         if not found.datasets_read:
             print(NO_DATASET_NAMES_MESSAGE)
         columns = len(found.components)
-        batches = -(-columns // args.batch_size) if columns else 0
+        dimensions = sum(1 for c in found.components if c.kind == "dimension")
+        batches = trend_batches(found.components, args.batch_size)
         alerting = sum(1 for c in found.components if c.alerts)
         print(
             f"{columns} components, {alerting} of them can raise alerts. A run makes "
-            f"{found.requests} requests to read them and {batches + 3} report requests: "
-            f"{batches} for the daily trends in batches of {args.batch_size}, and 3 for the "
-            "Individual Component Summary."
+            f"{found.requests} requests to read them and {batches + dimensions + 3} report "
+            f"requests: {batches} for the daily trends of the metrics in batches of at most "
+            f"{args.batch_size}, {dimensions} to count the dimensions, one for each, and 3 for "
+            "the Individual Component Summary."
         )
         if found.dataset_dimension:
             print(

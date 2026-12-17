@@ -56,9 +56,8 @@ ISSUE_HEADINGS = {
     "unauthorized_metric": "Some metrics or dimensions are not visible to this credential.",
     "unauthorized_dimension": "Some metrics or dimensions are not visible to this credential.",
     "unauthorized_segment": (
-        "Adobe refused the segment that counts some dimensions, so they were not checked. The "
-        "product profile that gives the credential this data view may lack the Segment Creation "
-        "permission, under Reporting Tools."
+        "Adobe refused a segment, so some values were not read. If the run used --segment, "
+        "the credential may not be allowed to use that segment."
     ),
     "network_error": (
         "Some requests failed because of network problems. Running again may fix this."

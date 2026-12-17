@@ -105,7 +105,7 @@ sdr-grader and sdr-visualizer read the JSON files that cja_auto_sdr writes. They
 ## Known limits
 
 - Each run and each report covers one data view. `chd run` can check several data views in one command, but it checks them one after another and writes one report for each.
-- On some data views, Adobe refuses the segment that counts a dimension. A run then checks the metrics and the events of each dataset, but no dimension. `chd check --data-view` shows whether the segment is allowed. See [Troubleshooting](https://github.com/brian-a-au/cja-health-duckdb/blob/main/docs/troubleshooting.md).
+- A dimension has no expected values from Adobe's anomaly detection, because Adobe gives them only with a daily trend of a metric. The local anomaly methods flag the dimensions too. See [The report](https://github.com/brian-a-au/cja-health-duckdb/blob/main/docs/report.md#anomaly-detection-methods).
 - It is in English only.
 - The `chd` command does not send email. The [DuckDB guide](https://github.com/brian-a-au/cja-health-duckdb/blob/main/docs/duckdb.md#email-recipes) shows how to send alerts with a short script.
 - The tool starts no more than 12 requests in any 6 seconds. Two `chd` commands that run at the same time with the same credential each keep their own count, so together they can send more. After a rate limit or a temporary error, the tool waits and tries again. See [Troubleshooting](https://github.com/brian-a-au/cja-health-duckdb/blob/main/docs/troubleshooting.md#problems-in-the-status-section).

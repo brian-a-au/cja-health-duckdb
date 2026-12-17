@@ -58,6 +58,12 @@ class RunWindow:
             selectable_days=[today - d(days=n) for n in range(1, 8)],
         )
 
+    def trend_days(self) -> list[date]:
+        """Every day of trend_range, in order."""
+        return [
+            self.start + timedelta(days=n) for n in range((self.end_exclusive - self.start).days)
+        ]
+
     def trend_range(self) -> str:
         return _range(self.start, self.end_exclusive)
 

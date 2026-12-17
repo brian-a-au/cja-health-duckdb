@@ -72,7 +72,8 @@ class FakeClient:
 
 
 def is_trend(body: dict) -> bool:
-    return body.get("dimension") == "variables/daterangeday"
+    """A daily trend. A report that counts the day dimension itself has a search instead."""
+    return body.get("dimension") == "variables/daterangeday" and "search" not in body
 
 
 def is_anomaly_trend(body: dict) -> bool:
@@ -83,16 +84,14 @@ def metric_ids(body: dict) -> list[str]:
     return [m["id"] for m in body["metricContainer"]["metrics"]]
 
 
-def exists_dims(body: dict) -> list[str | None]:
-    """Per column: the exists-segment dimension, or None."""
-    segments = {
-        f["id"]: f["segmentDefinition"]["container"]["pred"]["val"]["name"]
-        for f in body["metricContainer"].get("metricFilters", [])
-        if f.get("type") == "segment"
-    }
-    return [
-        segments.get((m.get("filters") or [None])[0]) for m in body["metricContainer"]["metrics"]
-    ]
+def is_instances(body: dict) -> bool:
+    """A report of a dimension with one column per day, which counts its instances."""
+    return "search" in body
+
+
+def counted_dimension(body: dict) -> str | None:
+    """The dimension whose instances the body counts, or None."""
+    return body["dimension"] if is_instances(body) else None
 
 
 def breakdown_dimension(body: dict) -> str | None:
@@ -162,8 +161,54 @@ def ranked_response(body: dict, items: list[tuple[str, float]] | None = None) ->
     }
 
 
+def instances_response(
+    body: dict,
+    total: float | Callable[[int], float] = 1.0,
+    none: float | Callable[[int], float] = 0.0,
+    column_error: str | None = None,
+    label: str = "No value",
+) -> dict:
+    """The answer to a dimension report with one column per day, as live CJA gave it on
+    2026-12-16. summaryData holds each day's total over all events. The search for the item
+    without a value gives that item alone, labeled "No value", when it has events. total and
+    none may be functions of the day's column number.
+    """
+    n = len(body["metricContainer"]["metrics"])
+    if column_error:
+        return {
+            "columns": {
+                "columnIds": [],
+                "columnErrors": [
+                    {"columnId": str(i), "errorCode": column_error, "errorDescription": "refused"}
+                    for i in range(n)
+                ],
+            },
+            "rows": [],
+            "summaryData": {"totals": [0.0] * n},
+        }
+
+    def at(v: float | Callable[[int], float], i: int) -> float:
+        return v(i) if callable(v) else v
+
+    nones = [at(none, i) for i in range(n)]
+    rows = (
+        [{"itemId": body["search"]["itemIds"][0], "value": label, "data": nones}]
+        if any(nones)
+        else []
+    )
+    return {
+        "rows": rows,
+        "totalElements": len(rows),
+        "summaryData": {"totals": [at(total, i) for i in range(n)]},
+    }
+
+
 def auto_response(body: dict) -> dict:
-    return trend_response(body) if is_trend(body) else ranked_response(body)
+    if is_trend(body):
+        return trend_response(body)
+    if is_instances(body):
+        return instances_response(body)
+    return ranked_response(body)
 
 
 # ---- data view fixtures (shape of what live Adobe returned) -----------------

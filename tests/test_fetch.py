@@ -5,10 +5,12 @@ import pytest
 from fakes import (
     FakeClient,
     breakdown_dimension,
+    counted_dimension,
     date_range,
-    exists_dims,
     fake_for,
+    instances_response,
     is_anomaly_trend,
+    is_instances,
     is_trend,
     metric_ids,
     ranked_response,
@@ -84,11 +86,12 @@ def values_for(store, run_id, cid):
 
 
 def test_batches_respect_batch_size(store):
-    fake = fake_for("dv_1", metric_rows(44), custom_dims()[1:])  # 44 metrics + page = 45 columns
+    fake = fake_for("dv_1", metric_rows(44), custom_dims()[1:])  # 44 metrics and Page
     run_fetch(fake, store, opts(metric="metrics/visits"))
     sizes = sorted(len(metric_ids(b)) for b in fake.trend_bodies())
-    # probe (1), individual (1), batches 20 + 20 + 4 of the columns after the probe's
-    assert sizes == [1, 1, 4, 20, 20]
+    # The probe (1), the pair's trend of Visits (1), then batches 20 + 20 + 3 of the metrics
+    # after the probe's. Page is counted with a report of Page.
+    assert sizes == [1, 1, 3, 20, 20]
     # the probe is always the first call, and it holds the first column. Every metric is
     # asked for exactly once.
     assert metric_ids(fake.trend_bodies()[0]) == ["metrics/m1"]
@@ -136,8 +139,8 @@ def test_without_anomaly_detection_the_first_column_is_asked_for_again(store):
 def test_trend_bodies_use_full_window(store):
     fake = fake_for("dv_1", metric_rows(3), custom_dims())
     run_fetch(fake, store, opts())
-    trends = fake.trend_bodies()
-    assert len(trends) >= 3
+    trends = fake.trend_bodies() + [b for b in fake.posted() if is_instances(b)]
+    assert len(trends) >= 5
     assert all(date_range(b) == W.trend_range() for b in trends)
     assert W.trend_range() == "2026-08-08T00:00:00.000/2026-11-08T00:00:00.000"
 
@@ -269,7 +272,9 @@ def test_failed_when_no_values(store):
         "dv_1",
         metric_rows(2),
         custom_dims(),
-        posts=[(is_trend, ApiError(400, "nope", "invalid_request"))],
+        posts=[
+            (lambda b: is_trend(b) or is_instances(b), ApiError(400, "nope", "invalid_request"))
+        ],
     )
     rid = run_fetch(fake, store, opts())
     assert store.get_run(rid)["status"] == "failed"
@@ -299,7 +304,7 @@ def test_standard_components_alone_are_checked_without_an_issue(store):
 def test_individual_requests(store):
     fake = fake_for("dv_1", metric_rows(1), custom_dims())
     rid = run_fetch(fake, store, opts(dimension="variables/page", metric="metrics/occurrences"))
-    ranked = [b for b in fake.posted() if not is_trend(b)]
+    ranked = [b for b in fake.posted() if not is_trend(b) and not is_instances(b)]
     # The two top 100 lists. CJA has no browser or device tables.
     assert all(breakdown_dimension(b) is None for b in ranked)
     assert sorted(date_range(b) for b in ranked) == sorted(
@@ -307,10 +312,11 @@ def test_individual_requests(store):
     )
     assert all(b["dimension"] == "variables/page" and b["settings"]["limit"] == 100 for b in ranked)
     assert all(b["settings"]["nonesBehavior"] == "return-nones" for b in ranked)
-    # catalog is 3 columns in one batch, so the only later 1-column trend is the individual
-    (ind,) = [b for b in fake.trend_bodies()[1:] if len(metric_ids(b)) == 1]
-    assert metric_ids(ind) == ["metrics/occurrences"]
-    assert exists_dims(ind) == ["variables/page"]
+    # The pair's daily trend is a report of Page, like Page's own count, with no segment.
+    pages = [b for b in fake.posted() if counted_dimension(b) == "variables/page"]
+    assert len(pages) == 2 and pages[0] == pages[1]
+    assert set(metric_ids(pages[0])) == {"metrics/occurrences"}
+    assert len(metric_ids(pages[0])) == 92
 
     con = store.con
     periods = con.execute(
@@ -516,22 +522,21 @@ def test_empty_individual_result_is_no_rows_issue(store, kind, pred, phrase):
     assert store.get_run(rid)["status"] == "partial"
 
 
-def test_empty_individual_trend_is_no_rows_issue(store):
-    @after_probe
-    def is_individual_trend(body):
-        return (
-            is_trend(body)
-            and exists_dims(body) == ["variables/page"]
-            and metric_ids(body) == ["metrics/occurrences"]
-        )
-
-    empty = {"columns": {"columnIds": ["0"], "columnErrors": []}, "rows": [], "totalElements": 0}
-    # the catalog batch has 3 columns, so only the individual trend has 1 column here
-    fake = fake_for("dv_1", metric_rows(1), custom_dims(), posts=[(is_individual_trend, empty)])
+def test_a_pair_trend_of_the_wrong_shape_is_an_issue_of_the_pair(store):
+    # A report of a dimension always has a total for each day, also of 0. An answer without
+    # them cannot be read. custom_dims()[:1] leaves Page out of the catalog, so only the pair
+    # counts it.
+    empty = {"rows": [], "totalElements": 0}
+    fake = fake_for(
+        "dv_1",
+        metric_rows(1),
+        custom_dims()[:1],
+        posts=[(lambda b: counted_dimension(b) == "variables/page", empty)],
+    )
     rid = run_fetch(fake, store, opts())
     ind = [r for r in issues(store, rid) if r[0] == "individual"]
-    assert [(r[2], r[3].split(":")[0]) for r in ind] == [
-        ("no_rows", "Daily trend (Page by Occurrences)")
+    assert [(r[2], r[3]) for r in ind] == [
+        ("invalid_response", f"Daily trend (Page by Occurrences): {MALFORMED}")
     ]
     assert values_for(store, rid, "individual/1") == 0
 
@@ -653,12 +658,15 @@ def test_add_pair_fetches_three_requests_for_the_same_run(store):
     assert (pair, problems) == (2, 0)
     new = fake.posted()[before:]
     assert len(new) == 3
-    assert all("variables/search.term" in str(b) and "metrics/cartadds" in str(b) for b in new)
+    assert all("metrics/cartadds" in str(b) for b in new)
+    assert sum("variables/search.term" in str(b) for b in new) == 2
     # The same segment and dates as the run.
     assert all({"type": "segment", "segmentId": "seg9"} in b["globalFilters"] for b in new)
+    # A metric other than Occurrences has the daily trend of the metric alone. It may count a
+    # session or a person over events with and without a value of the dimension.
     trend = [b for b in new if is_trend(b)]
     assert len(trend) == 1 and date_range(trend[0]) == W.trend_range()
-    assert is_anomaly_trend(trend[0])
+    assert metric_ids(trend[0]) == ["metrics/cartadds"] and is_anomaly_trend(trend[0])
     assert values_for(store, rid, "individual/2") == 92
     assert [p["pair"] for p in store.list_pairs(rid)] == [1, 2]
     assert (
@@ -686,15 +694,104 @@ def test_add_pair_without_anomaly_access_skips_anomaly(store):
     assert len(trend) == 1 and not is_anomaly_trend(trend[0])
 
 
+def test_a_pair_with_occurrences_counts_the_instances_with_the_name_of_no_value(store):
+    # The data view names the item without a value "Unspecified". add_pair reads the name from
+    # the list of dimensions, so the pair's trend leaves that item out.
+    from chd.fetch import add_pair
+
+    dims = [
+        *custom_dims(),
+        {
+            "id": "variables/duration",
+            "name": "Duration",
+            "type": "int",
+            "noValueOptionsSetting": {"customNoneValue": "Unspecified"},
+        },
+    ]
+    fake = fake_for(
+        "dv_1",
+        metric_rows(2),
+        dims,
+        posts=[
+            (
+                lambda b: counted_dimension(b) == "variables/duration",
+                lambda b: instances_response(b, total=10.0, none=4.0, label="Unspecified"),
+            )
+        ],
+    )
+    rid = run_fetch(fake, store, opts(selection=Selection(exclude=["variables/duration"])))
+    before = len(fake.posted())
+    assert add_pair(fake, store, rid, "variables/duration", "metrics/occurrences") == (2, 0)
+    (trend,) = [b for b in fake.posted()[before:] if is_instances(b)]
+    assert trend["search"] == {"itemIds": ["9223372036854775808", "0"]}
+    got = store.con.execute(
+        "SELECT DISTINCT value FROM daily_values WHERE run_id = ? AND component_id = ?",
+        [rid, "individual/2"],
+    ).fetchall()
+    assert got == [(6.0,)]
+
+
+def test_the_pair_of_a_run_reads_the_name_of_no_value_when_its_dimension_is_left_out(store):
+    dims = [
+        {"id": "variables/channel", "name": "Channel"},
+        {
+            "id": "variables/page",
+            "name": "Page",
+            "noValueOptionsSetting": {"customNoneValue": "Unspecified"},
+        },
+    ]
+    fake = fake_for(
+        "dv_1",
+        metric_rows(1),
+        dims,
+        posts=[
+            (
+                lambda b: counted_dimension(b) == "variables/page",
+                lambda b: instances_response(b, total=10.0, none=3.0, label="Unspecified"),
+            )
+        ],
+    )
+    rid = run_fetch(fake, store, opts(selection=Selection(exclude=["variables/page"])))
+    (trend,) = [b for b in fake.posted() if counted_dimension(b) == "variables/page"]
+    assert trend["search"] == {"itemIds": ["Unspecified", "No value"]}
+    assert values_for(store, rid, "individual/1") == 92
+    assert store.con.execute(
+        "SELECT min(value), max(value) FROM daily_values WHERE run_id = ? AND component_id = ?",
+        [rid, "individual/1"],
+    ).fetchone() == (7.0, 7.0)
+
+
+def test_the_pair_uses_no_value_when_the_list_of_dimensions_cannot_be_read(store):
+    from chd.fetch import pair_dimension_column
+
+    fake = fake_for("dv_1", [], [])
+    fake.gets["/data/dataviews/dv_1/dimensions"] = ApiError(500, "down", None)
+    col = pair_dimension_column(fake, "dv_1", "variables/page")
+    assert (col.none_label, col.none_ids) == ("No value", ("No value",))
+
+
+def test_a_run_without_metrics_still_tests_anomaly_detection(tmp_path):
+    # With only dimensions, the probe asks for Occurrences, so the trends of the datasets do
+    # not ask for anomaly detection that the credential may not use.
+    fake = _with_datasets()
+    fake.posts.insert(0, (is_anomaly_trend, ApiError(403, "no", "invalid_access")))
+    store = Store.open(tmp_path / "t.duckdb")
+    opts_ = RunOptions("dv_1", today=TODAY, selection=Selection(include=["variables/*"]))
+    rid = run_fetch(fake, store, opts_)
+    assert "anomaly_not_allowed" in store.issue_codes(rid)
+    datasets = [b for b in fake.trend_bodies() if "breakdown" in json.dumps(b)]
+    assert datasets and not any(is_anomaly_trend(b) for b in datasets)
+    # The probe's answer is not stored, because Occurrences was not selected.
+    assert values_for(store, rid, "metrics/occurrences") == 0
+
+
 def test_add_pair_problems_make_an_ok_run_partial(store):
     from chd.fetch import add_pair
 
     fake = fake_for("dv_1", metric_rows(2), custom_dims())
     rid = run_fetch(fake, store, opts())
     assert store.get_run(rid)["status"] == "ok"
-    fake.posts = [
-        (lambda b: "variables/region" in str(b), ApiError(400, "bad", "invalid_dimension"))
-    ]
+    fake.posts = [(lambda b: "metrics/orders" in str(b), ApiError(400, "bad", "invalid_dimension"))]
     _pair, problems = add_pair(
         fake, store, rid, "variables/region", "metrics/orders", "Five", "Orders"
     )
@@ -704,12 +801,9 @@ def test_add_pair_problems_make_an_ok_run_partial(store):
 
 
 def _is_pair_trend(body):
-    """The daily trend of the default pair: Occurrences where Page exists, alone."""
-    return (
-        is_trend(body)
-        and metric_ids(body) == ["metrics/occurrences"]
-        and exists_dims(body) == ["variables/page"]
-    )
+    """The daily trend of the default pair: the instances of Page. custom_dims()[:1] leaves
+    Page out of the catalog, so only the pair counts it."""
+    return counted_dimension(body) == "variables/page"
 
 
 def test_a_run_whose_only_values_are_the_pair_trend_is_failed(store):
@@ -718,8 +812,8 @@ def test_a_run_whose_only_values_are_the_pair_trend_is_failed(store):
     fake = fake_for(
         "dv_1",
         metric_rows(40),
-        custom_dims(),
-        posts=[(_is_pair_trend, trend_response)],
+        custom_dims()[:1],
+        posts=[(_is_pair_trend, instances_response)],
         default_post=ApiError(500, "down"),
     )
     rid = run_fetch(fake, store, opts())
@@ -896,12 +990,16 @@ def test_a_run_that_stopped_in_its_pair_is_ok_once_the_pair_is_tried_again(store
     from chd.fetch import add_pair
 
     def post(body):
-        if not is_trend(body):
+        # The pair's requests: the 2 top 100 lists and the report of Page. custom_dims()[:1]
+        # leaves Page out of the catalog.
+        if not is_trend(body) and counted_dimension(body) in (None, "variables/page"):
             raise KeyboardInterrupt
         return auto_response(body)
 
     with pytest.raises(KeyboardInterrupt):
-        run_fetch(fake_for("dv_1", metric_rows(2), custom_dims(), default_post=post), store, opts())
+        run_fetch(
+            fake_for("dv_1", metric_rows(2), custom_dims()[:1], default_post=post), store, opts()
+        )
     rid = store.list_runs()[0]["run_id"]
     assert store.get_run(rid)["status"] == "failed"
     assert [(r[1], r[2]) for r in issues(store, rid)] == [("individual/1", "interrupted")]
@@ -915,11 +1013,12 @@ def test_add_pair_makes_a_partial_run_ok_when_it_replaces_the_only_problem(store
     from chd.fetch import add_pair
 
     def pair_request(body):
-        # The 2 top 100 lists, and the daily trend, the only trend of Occurrences alone.
-        return not is_trend(body) or metric_ids(body) == ["metrics/occurrences"]
+        # The 2 top 100 lists, and the report of Page. custom_dims()[:1] leaves Page out of
+        # the catalog.
+        return not is_trend(body) and counted_dimension(body) in (None, "variables/page")
 
     fake = fake_for(
-        "dv_1", metric_rows(2), custom_dims(), posts=[(pair_request, ApiError(500, "down"))]
+        "dv_1", metric_rows(2), custom_dims()[:1], posts=[(pair_request, ApiError(500, "down"))]
     )
     rid = run_fetch(fake, store, opts())
     assert store.get_run(rid)["status"] == "partial"
@@ -1040,7 +1139,7 @@ def test_ctrl_c_stops_the_client_and_an_ordinary_error_does_not(store):
     usable, e.g., for the next data view of the same run."""
     stops = []
     for error in (KeyboardInterrupt, RuntimeError):
-        fake = fake_for("dv_1", metric_rows(1), custom_dims())
+        fake = fake_for("dv_1", metric_rows(3), custom_dims())
         fake.stop = lambda: stops.append(1)
 
         def stop(message, error=error):
@@ -1214,46 +1313,99 @@ def test_the_selection_of_a_run_narrows_what_it_checks(tmp_path):
     assert ids == {"metrics/occurrences", "variables/l"}
 
 
-def test_a_refused_dimension_does_not_move_the_values_of_its_batch(tmp_path):
-    # CJA leaves a refused column out of the data lists. A live check on 2026-12-15 showed it.
-    # Each metric gets its own value, so a value read from the wrong place shows.
-    # The metrics are of a dataset, so the standard dimension comes before them in the batch.
-    metrics = [
-        {
-            "id": f"metrics/m{i}",
-            "name": f"M{i}",
-            "type": "int",
-            "schemaPath": f"m{i}",
-            "dataSetIds": ["ds_a"],
-        }
-        for i in range(1, 5)
-    ]
+def test_a_refused_dimension_report_is_an_issue_of_that_dimension_alone(tmp_path):
+    metrics = [{"id": f"metrics/m{i}", "name": f"M{i}", "type": "int"} for i in range(1, 4)]
     dims = [{"id": "variables/d1", "name": "D1"}, {"id": "variables/d2", "name": "D2"}]
 
     def answer(body):
-        refused = {i: "unauthorized_segment" for i, d in enumerate(exists_dims(body)) if d}
-        return trend_response(body, value=lambda i: float(10 * (i + 1)), column_errors=refused)
+        if body["dimension"] == "variables/d2":
+            return instances_response(body, column_error="unauthorized_dimension")
+        return instances_response(body, total=10.0, none=4.0)
 
-    fake = fake_for("dv_1", metrics, dims, posts=[(is_trend, answer)])
+    fake = fake_for("dv_1", metrics, dims, posts=[(is_instances, answer)])
     store = Store.open(tmp_path / "t.duckdb")
-    opts = RunOptions("dv_1", today=TODAY, batch_size=10)
-    rid = run_fetch(fake, store, opts)
-    batch = max((b for b in fake.posted() if is_trend(b)), key=lambda b: len(exists_dims(b)))
-    pairs = zip(batch["metricContainer"]["metrics"], exists_dims(batch), strict=True)
-    order = [d or m["id"] for m, d in pairs]
-    assert "variables/d2" in order and order.index("variables/d2") < len(order) - 1
+    rid = run_fetch(fake, store, RunOptions("dv_1", today=TODAY))
     got = dict(
         store.con.execute(
             "SELECT component_id, any_value(value) FROM daily_values WHERE run_id = ?"
-            " AND component_id NOT LIKE 'individual/%' GROUP BY 1",
+            " AND component_id LIKE 'variables/%' GROUP BY 1",
             [rid],
         ).fetchall()
     )
-    for i, cid in enumerate(order):
-        if cid.startswith("metrics/"):
-            assert got[cid] == 10 * (i + 1), cid
-    assert "variables/d2" not in got
-    assert "unauthorized_segment" in store.issue_codes(rid)
+    assert got == {"variables/d1": 6.0}
+    refused = [r for r in issues(store, rid) if r[2] == "unauthorized_dimension"]
+    assert [(r[0], r[1]) for r in refused] == [("column", "variables/d2")]
+    # Every metric is still checked.
+    assert all(values_for(store, rid, f"metrics/m{i}") == 92 for i in range(1, 4))
+
+
+def test_no_request_of_a_run_holds_a_segment(tmp_path):
+    # A live check on 2026-12-16 showed a credential that may not use segments: CJA refused
+    # every segment that a request held, also one defined in the request. A run needs none.
+    fake = fake_for("dv_1", restricted_metrics(), restricted_dimensions())
+    store = Store.open(tmp_path / "t.duckdb")
+    rid = run_fetch(fake, store, RunOptions("dv_1", today=TODAY))
+    assert not any("segment" in json.dumps(b) for b in fake.posted())
+    counted = {counted_dimension(b) for b in fake.posted()} - {None}
+    dims = {
+        r[0]
+        for r in store.con.execute(
+            "SELECT component_id FROM components WHERE run_id = ? AND kind = 'dimension'", [rid]
+        ).fetchall()
+    }
+    assert counted == dims
+
+
+def test_a_dimension_of_numbers_searches_for_the_ids_of_numbers(tmp_path):
+    # A live check on 2026-12-16: a report of a dimension of numbers answers HTTP 400 to the
+    # item ID "No value". Its item without a value has the ID 9223372036854775808 or 0.
+    dims = [
+        {"id": "variables/n", "name": "N", "type": "decimal"},
+        {
+            "id": "variables/s",
+            "name": "S",
+            "type": "string",
+            "noValueOptionsSetting": {"customNoneValue": "Unspecified"},
+        },
+    ]
+    fake = fake_for("dv_1", metric_rows(1), dims)
+    run_fetch(fake, Store.open(tmp_path / "t.duckdb"), RunOptions("dv_1", today=TODAY))
+    searches = {b["dimension"]: b["search"]["itemIds"] for b in fake.posted() if is_instances(b)}
+    assert searches["variables/n"] == ["9223372036854775808", "0"]
+    assert searches["variables/s"] == ["Unspecified", "No value"]
+
+
+def test_a_batch_holds_at_most_5_derived_fields():
+    from chd.fetch import _batches
+
+    cols = [Column(f"metrics/m{i}", f"metrics/m{i}") for i in range(12)]
+    derived = frozenset(f"metrics/m{i}" for i in (0, 2, 3, 4, 5, 6, 7, 10))
+    got = [[c.component_id[9:] for c in b] for b in _batches(cols, 20, derived)]
+    # The sixth derived field, m6, starts a new batch. The order stays.
+    assert got == [["0", "1", "2", "3", "4", "5"], ["6", "7", "8", "9", "10", "11"]]
+    assert [len(b) for b in _batches(cols, 5)] == [5, 5, 2]
+
+
+def test_a_run_sends_no_request_with_more_than_5_derived_fields(tmp_path):
+    # A live check on 2026-12-16: CJA refused a request that held 7 derived fields, and gave
+    # each of its 20 columns the error invalid_data.
+    metrics = [
+        {"id": f"metrics/d{i}", "name": f"D{i}", "sourceFieldType": "derived"} for i in range(12)
+    ] + [{"id": f"metrics/e{i}", "name": f"E{i}", "schemaPath": f"e{i}"} for i in range(8)]
+
+    def answer(body):
+        ids = metric_ids(body)
+        if sum(i.startswith("metrics/d") for i in ids) > 5:
+            raise ApiError(
+                400, "Maximum of 5 metrics and dimensions from derived fields", "invalid_data"
+            )
+        return trend_response(body)
+
+    fake = fake_for("dv_1", metrics, [], posts=[(is_trend, answer)])
+    store = Store.open(tmp_path / "t.duckdb")
+    rid = run_fetch(fake, store, RunOptions("dv_1", today=TODAY, batch_size=20))
+    assert "invalid_data" not in store.issue_codes(rid)
+    assert all(values_for(store, rid, m["id"]) == 92 for m in metrics)
 
 
 def test_lag_days_moves_the_run_date_back(tmp_path):
@@ -1273,7 +1425,7 @@ def _with_datasets(ranked=None, values=None):
     dims = [*restricted_dimensions(), {"id": "variables/platformdatasetid", "name": "Dataset ID"}]
 
     def is_datasets(body):
-        return body.get("dimension") == "variables/platformdatasetid"
+        return body.get("dimension") == "variables/platformdatasetid" and not is_instances(body)
 
     def trend(body):
         items = [

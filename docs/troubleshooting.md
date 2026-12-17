@@ -46,7 +46,7 @@ In both cases, wait a few minutes and try again. Between the tries, the tool wai
 
 - **"No dimensions or metrics of this data view are visible to this credential"** means the product profile hides them. Add the data view's dimensions and metrics to the product profile.
 - **"Anomaly detection: not allowed"** means the product profile does not allow anomaly detection. Runs still work, but the report has no expected values and no anomaly flags.
-- **"Dimension counts: not allowed"** means that Adobe refused the segment that chd sends to count a dimension. A run then checks the metrics of the data view but none of its dimensions. The product profile that gives the credential this data view may lack the Segment Creation permission, under Reporting Tools in the Adobe Admin Console. A live check found this on one data view, while the same credential could count the dimensions of other data views. A credential can be in several product profiles, and each one has its own permissions.
+- **"Dimension counts: not allowed"** means that Adobe refused the report that chd uses to count a dimension. A run then checks the metrics of the data view but none of its dimensions. The product profile probably hides the dimensions of this data view.
 - **"could not be tested"** means the test request failed, e.g., because of a network problem. Run the check again.
 
 In both cases, a run stores no expected values and no flags from Adobe. The report can still flag unusual values with a local anomaly method, which chd computes from the run's own daily values and which needs no permission in Adobe. Give the option to the run, e.g., `chd run --data-view my_data_view --anomaly-method weekday-median`. For a run that is already stored, write its report again, e.g., `chd render --run 3 --anomaly-method weekday-median`. This makes no requests to Adobe. The local methods are simpler than Adobe's anomaly detection and will flag different days. For a component that grows or shrinks over the weeks, `weekday-trend` may suit it better. See [The report](report.md#anomaly-detection-methods).
@@ -67,7 +67,7 @@ Data did not stop. This run simply cannot see the missing components, so the rep
 A run that finished with status "partial" lists what it could not read. `chd run` and `chd individual` exit with 3 in that case. Common causes:
 
 - **"Some metrics or dimensions are not visible to this credential."** The product profile hides those components. The list under the heading names them.
-- **"Adobe refused the segment that counts some dimensions, so they were not checked."** See [Limited access](#limited-access). `chd run` prints a warning with the number of these dimensions.
+- **"Adobe refused a segment, so some values were not read."** The credential may not use the segment that `--segment` names. Run `chd segments --data-view <data view>` to see the segments that it can use.
 - **"Some parts of the Individual Component Summary came back empty."** The product profile may hide the chosen dimension, or it had no data.
 - **"Some requests failed because of network problems."** Running again may fix it.
 - **"Some requests failed because Adobe's sign-in service had a temporary problem."** The tool signs in again when its token runs out. Adobe's sign-in service answered with a temporary error 3 times. Running again may fix it.

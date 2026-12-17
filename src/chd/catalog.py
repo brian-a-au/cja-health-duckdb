@@ -12,12 +12,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from chd.api.reports import Column
+from chd.api.reports import NO_VALUE, NUMBER_NONE_IDS, Column
 
 # Where a component's data comes from.
 # - event: an event dataset. Its daily count shows whether data arrived.
 # - summary: a summary dataset. The dataset's own granularity decides what a day means.
-# - lookup and profile: the exists segment counts the events that joined to a value, so a drop
+# - lookup and profile: the instances count the events that joined to a value, so a drop
 #   usually repeats a drop in the event data.
 # - derived: a derived field. It falls when the fields it is built from fall.
 # - standard: a standard component, e.g., Occurrences, Sessions, People or Day.
@@ -91,9 +91,28 @@ class Selection:
     alerts_for: list[str] = field(default_factory=list)
 
 
-def _exists_column(dim_id: str) -> Column:
-    """A dimension has no count of its own. Occurrences with an exists segment counts it."""
-    return Column(dim_id, "metrics/occurrences", dim_id)
+# The types of a dimension whose items have numbers as IDs. A report of such a dimension refuses
+# the item ID "No value". A live check on 2026-12-16 found these types.
+_NUMBER_TYPES = frozenset({"int", "decimal", "time", "ordered-enum"})
+
+
+def dimension_column(
+    dim_id: str, row: dict | None = None, metric: str = "metrics/occurrences"
+) -> Column:
+    """A dimension has no count of its own. Its instances are the events where it has a value:
+    a report of the dimension with Occurrences, less its item without a value. row is the
+    dimension as the list of a data view gives it. It says how the data view names that item,
+    and whether the IDs of its items are numbers.
+    """
+    row = row or {}
+    setting = row.get("noValueOptionsSetting")
+    label = _text(setting.get("customNoneValue")) if isinstance(setting, dict) else None
+    label = label or NO_VALUE
+    if row.get("type") in _NUMBER_TYPES:
+        ids: tuple[str, ...] = NUMBER_NONE_IDS
+    else:
+        ids = tuple(dict.fromkeys((label, NO_VALUE)))
+    return Column(dim_id, metric, dim_id, none_label=label, none_ids=ids)
 
 
 def _with_id(rows: list[dict]) -> list[dict]:
@@ -202,7 +221,7 @@ def build_catalog(
 ) -> list[Component]:
     """Every metric and dimension of the data view that the selection keeps, with its tag.
 
-    A metric is counted as itself. A dimension is counted as Occurrences with an exists segment.
+    A metric is counted as itself. A dimension is counted by its instances, see dimension_column.
     The components are sorted by group, then by name and ID.
     """
     alerts_for = selection.alerts_for if selection else []
@@ -225,7 +244,7 @@ def build_catalog(
                 kind=kind,
                 group=_group_base(source, ids) + "/" + KIND_WORDS[kind],
                 number=None,
-                column=Column(cid, cid) if kind == "metric" else _exists_column(cid),
+                column=Column(cid, cid) if kind == "metric" else dimension_column(cid, r),
                 allowed_for_reporting=(not hide) if isinstance(hide, bool) else None,
                 metric_type=_text(r.get("type")) if kind == "metric" else None,
                 source=source,

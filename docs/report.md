@@ -76,6 +76,8 @@ An unusual value is a value outside the expected range for its day. By default, 
 | `weekday-iqr` | Weekday quartile range | chd computes it from the quartiles of the earlier values of the same weekday in the run. |
 | `weekday-trend` | Weekday trend | chd computes it from the recent level of the component, and from how the earlier values of the same weekday compared with their level. |
 
+Adobe's anomaly detection gives no expected values for a dimension, because Adobe gives them only with a daily trend of a metric. A run counts a dimension with a report of the dimension instead. With `adobe`, a dimension can still be a large drop, a large spike or a value of 0, but never an unusual value. A local method flags the dimensions too.
+
 The three local methods are much simpler than Adobe's anomaly detection, and they will flag different days. They are useful when Adobe's anomaly detection is not available for a run, or as a second look at the same run. chd computes them in DuckDB from the daily values that the run stored, so they make no requests to Adobe.
 
 The option `--anomaly-sensitivity` makes the range of a local method wider or narrower. See [The sensitivity of the local methods](#the-sensitivity-of-the-local-methods).
@@ -343,7 +345,7 @@ The flag is "Above range" or "Below range" from the anomaly method, or "Large dr
 
 This tab looks at one dimension by one metric in more depth, e.g., Page Name by Occurrences:
 
-- a trend chart, like the ones above. It marks the day chosen with the Day picker on the Components Summary tab.
+- a trend chart, like the ones above. It marks the day chosen with the Day picker on the Components Summary tab. With Occurrences, the chart counts the events where the dimension has a value, as the dimension's own row does. With any other metric, the chart shows the metric alone, because a metric such as Sessions or People can count one session or person over events with and without a value.
 - the top 100 values yesterday, with how each one moved compared with the previous 90 days ("up 3", "down 2", a dash for no change, or "* new")
 
 The top 100 lists "No value" as an item of its own, whatever the data view's own setting for it, because a rise in "No value" is often the first sign that a field stopped arriving.

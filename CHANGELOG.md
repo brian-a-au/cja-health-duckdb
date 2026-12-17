@@ -16,7 +16,7 @@ The first release. `chd` checks the health of a Customer Journey Analytics data 
 
 - The tool reads the Customer Journey Analytics API at `cja.adobe.io`. Sign-in needs no login company, so there is no `--company` option.
 - `--data-view` takes the place of `--rsid`, and `--all-data-views` the place of `--all-suites`. `--segment` keeps its name. `chd dataviews` and `chd segments` list the data views and the segments.
-- A run checks every dimension and metric of the data view. A dimension is counted as Occurrences with a segment that keeps the events where it has a value.
+- A run checks every dimension and metric of the data view. A dimension is counted by its instances, which are the events where it has a value. One report of the dimension gives the Occurrences of each day, less those of the item "No value". This is how Adobe Analytics counts an eVar, and it needs no segment, so it works also for a credential that may not use segments.
 - Each component is tagged by where its data comes from: a standard component, an event, summary, lookup or profile dataset, or a derived field. The report groups the components by dataset first and by kind second.
 - The components of lookup and profile datasets and the standard time dimensions raise no alert by default. `--alerts-for` turns their alerts on.
 - A derived field's alert is listed under a component that the field is built from, when that component alerts on the same day, so that one break counts once. The `alerts` macro, `chd alerts` and the example scripts name it in the field `also`. The `components` table has the column `built_from`. The tiles, the calendar and the Earlier runs table count the break once.
@@ -25,7 +25,8 @@ The first release. `chd` checks the health of a Customer Journey Analytics data 
 - `chd run` has `--include` and `--exclude` to choose components by ID, name or schema path, and `--dry-run` to print what a run would check and how many requests it would make. The report lists the components that these options left out.
 - The report shows the daily events of each dataset above the component tables, from the standard Dataset ID dimension.
 - `chd run --lag-days` moves the run date back for data that lands late, e.g., a summary dataset that lands after midnight. The report says so under the run date.
-- `chd check --data-view` also tests the segment that counts a dimension. On some data views Adobe refuses it, and a run then checks only the metrics. `chd run` prints a warning in that case.
+- `chd check --data-view` also tests the report that counts a dimension. `chd run` prints a warning when Adobe refuses it.
+- A dimension has no expected values from Adobe's anomaly detection, because Adobe gives them only with a daily trend of a metric. The local anomaly methods flag the dimensions too.
 - The default dimension of the Individual Component Summary is the page name field, else a dimension named Page, else the first dimension that is not a time dimension.
 - The Individual Component Summary has no browser and device tables, because their item IDs exist only in Adobe Analytics.
 - Every value shows as a plain number. The CJA API does not say which currency a metric uses, so the report shows no currency sign.

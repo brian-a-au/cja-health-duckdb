@@ -5,10 +5,13 @@ from pathlib import Path
 import pytest
 
 from chd.api.reports import (
+    NUMBER_NONE_IDS,
     Column,
     MalformedResponse,
     breakdown_body,
+    instances_body,
     parse_breakdown,
+    parse_instances,
     parse_ranked,
     parse_trend,
     top_items_body,
@@ -23,38 +26,158 @@ def load(name):
     return json.loads((FIX / name).read_text(encoding="utf-8"))
 
 
-def test_trend_body_exists_column_shape():
-    cols = [
-        Column("metrics/orders", "metrics/orders"),
-        Column("variables/page", "metrics/occurrences", exists_dimension="variables/page"),
-    ]
+def test_trend_body_shape():
+    cols = [Column("metrics/orders", "metrics/orders")]
     b = trend_body("dv_x", RANGE, cols, None, True)
     # CJA takes the data view as dataId. It answers HTTP 400 to rsid ("DataId was null").
     assert b["dataId"] == "dv_x" and "rsid" not in b
     assert b["dimension"] == "variables/daterangeday"
     assert b["settings"] == {"limit": 400, "dimensionSort": "asc", "includeAnomalyDetection": True}
-    mc = b["metricContainer"]
-    assert [m["columnId"] for m in mc["metrics"]] == ["0", "1"]
-    assert "filters" not in mc["metrics"][0]
-    assert mc["metrics"][1]["id"] == "metrics/occurrences"
-    assert mc["metrics"][1]["filters"] == ["f1"]
-    assert mc["metricFilters"] == [
-        {
-            "id": "f1",
-            "type": "segment",
-            "segmentDefinition": {
-                "func": "segment",
-                "version": [1, 0, 0],
-                "container": {
-                    "func": "container",
-                    "context": "event",
-                    "pred": {"func": "exists", "val": {"func": "attr", "name": "variables/page"}},
-                },
-            },
-        }
-    ]
+    assert b["metricContainer"] == {"metrics": [{"columnId": "0", "id": "metrics/orders"}]}
     assert len(b["globalFilters"]) == 1 and b["globalFilters"][0]["type"] == "dateRange"
     assert b["globalFilters"][0]["dateRange"] == RANGE
+
+
+def test_a_trend_never_counts_a_dimension_and_sends_no_segment():
+    # A dimension is counted with instances_body, so no request needs a segment.
+    page = Column("variables/page", "metrics/occurrences", exists_dimension="variables/page")
+    with pytest.raises(ValueError, match="instances_body"):
+        trend_body("dv_x", RANGE, [page], None, True)
+
+
+DAYS = [date(2026, 11, 5), date(2026, 11, 6), date(2026, 11, 7)]
+
+
+def test_instances_body_has_one_column_for_each_day_and_searches_for_no_value():
+    col = Column("variables/page", "metrics/occurrences", "variables/page")
+    b = instances_body("dv_x", DAYS, col, "s300_x")
+    assert b["dataId"] == "dv_x" and b["dimension"] == "variables/page"
+    assert b["globalFilters"] == [
+        {"type": "dateRange", "dateRange": "2026-11-05T00:00:00.000/2026-11-08T00:00:00.000"},
+        {"type": "segment", "segmentId": "s300_x"},
+    ]
+    mc = b["metricContainer"]
+    assert mc["metrics"] == [
+        {"columnId": str(i), "id": "metrics/occurrences", "filters": [f"d{i}"]} for i in range(3)
+    ]
+    assert mc["metricFilters"][1] == {
+        "id": "d1",
+        "type": "dateRange",
+        "dateRange": "2026-11-06T00:00:00.000/2026-11-07T00:00:00.000",
+    }
+    assert b["search"] == {"itemIds": ["No value"]}
+    assert b["settings"]["nonesBehavior"] == "return-nones"
+    # No part of the body is a segment definition.
+    assert "segmentDefinition" not in json.dumps(b)
+
+
+def test_instances_body_needs_a_dimension():
+    with pytest.raises(ValueError, match="dimension"):
+        instances_body("dv_x", DAYS, Column("metrics/orders", "metrics/orders"), None)
+
+
+def _instances(rows, totals=(100.0, 120.0, 90.0)):
+    return {"rows": rows, "summaryData": {"totals": list(totals)}}
+
+
+def test_instances_are_the_total_less_the_item_without_a_value():
+    col = Column("variables/page", "metrics/occurrences", "variables/page")
+    rows = [{"itemId": "No value", "value": "No value", "data": [10.0, 0.0, 90.0]}]
+    values, errors = parse_instances(_instances(rows), col, DAYS)
+    assert errors == []
+    assert [(v.day, v.value) for v in values] == list(zip(DAYS, [90.0, 120.0, 0.0], strict=True))
+    # A dimension report gives no expected values or flags.
+    assert all(v.expected is None and v.anomaly is None for v in values)
+
+
+def test_without_an_item_without_a_value_every_event_counts():
+    col = Column("variables/page", "metrics/occurrences", "variables/page")
+    values, _ = parse_instances(_instances([]), col, DAYS)
+    assert [v.value for v in values] == [100.0, 120.0, 90.0]
+
+
+def test_only_the_item_with_the_label_of_no_value_is_left_out():
+    # A dimension of numbers searches for the ID 0 too, and 0 can be a real value, e.g.,
+    # "less than 1 minute". Only the item labeled as the data view names "No value" is left out.
+    col = Column(
+        "variables/duration",
+        "metrics/occurrences",
+        "variables/duration",
+        none_label="Unknown",
+        none_ids=NUMBER_NONE_IDS,
+    )
+    rows = [
+        {"itemId": "0", "value": "less than 1 minute", "data": [5.0, 5.0, 5.0]},
+        {"itemId": "9223372036854775808", "value": "Unknown", "data": [1.0, 2.0, 3.0]},
+    ]
+    values, _ = parse_instances(_instances(rows), col, DAYS)
+    assert [v.value for v in values] == [99.0, 118.0, 87.0]
+
+
+def test_a_refused_dimension_report_is_one_error():
+    col = Column("variables/page", "metrics/occurrences", "variables/page")
+    resp = {
+        "columns": {
+            "columnErrors": [
+                {"columnId": "0", "errorCode": "unauthorized_dimension", "errorDescription": "no"},
+                {"columnId": "1", "errorCode": "unauthorized_dimension", "errorDescription": "no"},
+            ]
+        },
+        "rows": [],
+    }
+    values, errors = parse_instances(resp, col, DAYS)
+    assert values == []
+    assert [(e.component_id, e.error_code) for e in errors] == [
+        ("variables/page", "unauthorized_dimension")
+    ]
+
+
+def test_a_real_item_with_the_text_of_no_value_is_not_left_out():
+    # The data view names the item without a value "Unspecified", and a real item has the same
+    # text. Only the item with an ID that the search asked for is the one without a value.
+    col = Column(
+        "variables/s",
+        "metrics/occurrences",
+        "variables/s",
+        none_label="Unspecified",
+        none_ids=("Unspecified", "No value"),
+    )
+    rows = [
+        {"itemId": "3141592653", "value": "Unspecified", "data": [30.0, 30.0, 30.0]},
+        {"itemId": "No value", "value": "Unspecified", "data": [5.0, 5.0, 5.0]},
+    ]
+    values, _ = parse_instances(_instances(rows), col, DAYS)
+    assert [v.value for v in values] == [95.0, 115.0, 85.0]
+
+
+def test_the_values_of_a_day_are_read_by_the_column_id():
+    col = Column("variables/page", "metrics/occurrences", "variables/page")
+    resp = _instances(
+        [{"itemId": "No value", "value": "No value", "data": [3.0, 2.0, 1.0]}],
+        totals=(30.0, 20.0, 10.0),
+    )
+    resp["columns"] = {"columnIds": ["2", "1", "0"]}
+    values, _ = parse_instances(resp, col, DAYS)
+    assert [v.value for v in values] == [9.0, 18.0, 27.0]
+
+
+@pytest.mark.parametrize(
+    "resp",
+    [
+        _instances([], totals=(1.0, 2.0)),
+        {"summaryData": {"totals": "555"}, "rows": []},
+        _instances([{"itemId": "No value", "value": "No value", "data": "222"}]),
+        _instances([]) | {"columns": {"columnIds": ["0", "1", "1"]}},
+        {"rows": []},
+        _instances([{"itemId": "No value", "value": "No value", "data": [1.0]}]),
+        _instances([{"itemId": "No value", "value": "No value", "data": [101.0, 0.0, 0.0]}]),
+        _instances([], totals=(1.0, float("nan"), 2.0)),
+    ],
+)
+def test_a_dimension_report_of_the_wrong_shape_is_malformed(resp):
+    col = Column("variables/page", "metrics/occurrences", "variables/page")
+    with pytest.raises(MalformedResponse):
+        parse_instances(resp, col, DAYS)
 
 
 def test_trend_body_global_filter_appended():
