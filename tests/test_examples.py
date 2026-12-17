@@ -879,8 +879,8 @@ def _rich_db(tmp_path):
     ],
 )
 def test_the_email_lists_the_same_rows_as_the_old_query(tmp_path, monkeypatch, options):
-    """Before 0.1.11 the script read the rows with OLD_QUERY. The rows from chd alerts, rounded
-    and ordered by the script, are the same, with the new alerts first since 0.1.12."""
+    """OLD_QUERY reads the alerts straight from the database. The rows from chd alerts, rounded
+    and ordered by the script, are the same, with the new alerts first."""
     mod = _load("send_alerts")
     db = _rich_db(tmp_path)
     argv = [str(db), "dv_1", "dv_2", "--threshold", str(options["threshold"])]
@@ -907,7 +907,7 @@ def test_the_email_lists_the_same_rows_as_the_old_query(tmp_path, monkeypatch, o
             ]
             assert name == f"Data view {data_view_id}"
             assert len(rows) == len(old) > 0
-            # 0.1.12 added since when each alert held and whether it is new, and lists the new
+            # chd alerts adds since when each alert held and whether it is new, and lists the new
             # alerts first. The other fields are the same as those of the old query.
             same = [(*r[:6], r[-1]) for r in rows]
             # Rows with the same alert and change may come in either order in the old query.
@@ -1062,8 +1062,8 @@ def test_the_email_lists_new_alerts_first_and_says_since_when(tmp_path, monkeypa
     assert "<td style='padding:4px 8px'>since 2026-10-29, 9 days</td>" in page
 
 
-def test_the_email_reads_the_json_of_chd_0_1_11(tmp_path, monkeypatch):
-    """chd 0.1.11 gives no since fields. The email then leaves the words out."""
+def test_the_email_reads_json_without_the_since_fields(tmp_path, monkeypatch):
+    """JSON without the since fields gives an email without those words."""
     mod = _load("send_alerts")
     run = {
         "day": "2026-11-06",
@@ -1157,8 +1157,8 @@ def test_the_email_without_an_event_lists_every_alert(tmp_path, monkeypatch):
     assert "Data-view-wide event" not in page
 
 
-def test_the_email_reads_the_json_of_chd_0_1_12(tmp_path, monkeypatch):
-    """chd 0.1.12 gives no events and no event field. The email then lists every alert."""
+def test_the_email_reads_json_without_events(tmp_path, monkeypatch):
+    """JSON without events and the event field gives an email that lists every alert."""
     mod = _load("send_alerts")
     run = {
         "day": "2026-11-06",
@@ -1615,7 +1615,7 @@ def test_a_database_is_needed_without_test(capsys):
     assert "error: give the chd DuckDB file" in capsys.readouterr().err
 
 
-# ---- 0.1.18: a missing data view alone, the mail errors, the segment and the event count ---------
+# ---- a missing data view alone, the mail errors, the segment and the event count ---------
 
 
 @pytest.mark.parametrize("always", [[], ["--always"]])

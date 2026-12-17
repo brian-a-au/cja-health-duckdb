@@ -349,7 +349,8 @@ def _answer(monkeypatch, slack, code, stdout, stderr=""):
 
 
 def test_an_chd_without_events_is_too_old(slack, monkeypatch, capsys):
-    """chd 0.1.12 gives no events. The script needs them, so it says to update."""
+    """JSON without events does not come from chd alerts. The script needs them, so it says
+    to update."""
     old = {"runs": [_run([_alert(1)])]}
     del old["runs"][0]["events"]
     _answer(monkeypatch, slack, 0, json.dumps(old))
@@ -680,7 +681,7 @@ def test_messages_with_alerts_name_a_missing_data_view(slack, tmp_path):
     assert MISSING in _texts(payloads[-1])
 
 
-# ---- 0.1.18: a missing data view alone, an old chd on a quiet day, and the segment -------------
+# ---- a missing data view alone, an old chd on a quiet day, and the segment -------------
 
 
 @pytest.mark.parametrize("always", [[], ["--always"]])
@@ -711,7 +712,7 @@ def test_a_missing_data_view_exits_with_1_also_when_chd_says_0(slack, tmp_path, 
 
 
 def test_an_chd_without_events_is_too_old_also_on_a_quiet_day(slack, monkeypatch, capsys):
-    """chd 0.1.12 gives no events, also for a run without alerts."""
+    """JSON without events is refused, also for a run without alerts."""
     old = {"runs": [_run([])]}
     del old["runs"][0]["events"]
     _answer(monkeypatch, slack, 4, json.dumps(old))

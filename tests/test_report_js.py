@@ -2588,7 +2588,7 @@ def test_a_flag_sort_has_no_a_to_z_and_original_order_keeps_the_focus(chrome, ed
     assert got["hidden"] is True and got["focus"] is True
 
 
-# ---- fixes from the review before 0.1.7 --------------------------------------------------
+# ---- fixes from an earlier review ------------------------------------------------------
 
 NO_ANOMALY_PROBE = """
 var tiles = [].map.call(document.querySelectorAll(".tile"), function (t) {
@@ -3129,7 +3129,7 @@ def test_page_events_match_the_data_view_events_macro(event_pages, together, met
                 assert e["line"] == _event_line(m, day, drop, spike), where
                 assert e["ids"] == sorted(c for c, (_, ev) in alerts.items() if ev == m["event"])
                 assert e["summary"] == f"Show the {m['alerts']} alerts" and not e["open"]
-            # The heading of each list counts all of its alerts, as in 0.1.12. Its table lists
+            # The heading of each list counts all of its alerts. Its table lists
             # the ones outside an event, and a note counts the others.
             for key, kind in LIST_KINDS.items():
                 mine = [c for c, (a, _) in alerts.items() if a == kind]
@@ -3192,7 +3192,7 @@ def test_the_copied_text_starts_with_the_event_and_shortens_it(event_pages):
     assert lines[8] == "7 more alerts of this event are listed in the report."
     # No other alert is listed.
     assert [line for line in lines if line.startswith("- ")] == lines[3:8]
-    # A day without an event reads as in 0.1.12.
+    # A day without an event reads as before events were added.
     plain = event_pages("adobe")[YESTERDAY.isoformat()]["30"]["text"]
     assert "Data-view-wide event" not in plain
 

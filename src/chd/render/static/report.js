@@ -729,8 +729,8 @@
       var cells = [];
       cells.push(nameCell(r));
       cells.push(sparkCell(r));
-      cells.push({ c: fmtNum(r.value, r.metric_type), k: r.value });
-      cells.push({ c: fmtRound(r.baseline, r.metric_type), k: r.baseline });
+      cells.push({ c: fmtNum(r.value), k: r.value });
+      cells.push({ c: fmtRound(r.baseline), k: r.baseline });
       // A short week is not compared with the average week, so it gets no change.
       cells.push(shortWeek(r) ? devCell(null, null) : devCell(arrowFor(r.pct), r.pct));
       cells.push(flagCell(r, daily));
@@ -938,26 +938,26 @@
 
   // The readout of the weekly view: the week's total and the average week. A week that lacks
   // the value of a day is not compared with the average week, as in the tables.
-  function describeWeek(week, type, missing) {
-    var text = weekText() + ": " + fmtNum(week.total, type) + " in total";
+  function describeWeek(week, missing) {
+    var text = weekText() + ": " + fmtNum(week.total) + " in total";
     if (missing) {
       return text + ". " + missing + " of the 7 days " + (missing === 1 ? "has" : "have") +
         " no value, so the week is not compared with the average week.";
     }
     if (week.average !== null && week.average !== undefined) {
-      text += ", average week " + fmtRound(week.average, type);
+      text += ", average week " + fmtRound(week.average);
     }
     return text + ".";
   }
   // average: the weekday average, given only for the chosen day.
-  function describe(p, type, average) {
-    var parts = [fmtDay(p[0], true) + ": " + fmtNum(p[1], type)];
+  function describe(p, average) {
+    var parts = [fmtDay(p[0], true) + ": " + fmtNum(p[1])];
     if (average !== null && average !== undefined) {
-      parts.push("weekday average " + fmtRound(average, type));
+      parts.push("weekday average " + fmtRound(average));
     }
-    if (p[2] !== null) parts.push("expected " + fmtRound(p[2], type));
+    if (p[2] !== null) parts.push("expected " + fmtRound(p[2]));
     if (p[3] !== null && p[4] !== null) {
-      parts.push("expected range " + fmtRound(p[4], type) + " to " + fmtRound(p[3], type));
+      parts.push("expected range " + fmtRound(p[4]) + " to " + fmtRound(p[3]));
     }
     var text = parts.join(", ");
     if (p[5] === "high") text += ". Above the expected range.";
@@ -1137,8 +1137,8 @@
     function show(k, visible) {
       active = Math.max(0, Math.min(last, k));
       var p = points[active];
-      readout.textContent = !visible && week && look < 0 ? describeWeek(week, type, weekMissing) :
-        describe(p, type, active === chosen ? average : null);
+      readout.textContent = !visible && week && look < 0 ? describeWeek(week, weekMissing) :
+        describe(p, active === chosen ? average : null);
       var cx = x(p);
       cross.setAttribute("x1", cx);
       cross.setAttribute("x2", cx);
@@ -1646,7 +1646,6 @@
     byId("individual-title").textContent = label;
     byId("individual-caption").textContent = "Trend for " + label;
     drawIndividual();
-    var type = p ? p.metric_type : null;
     var top = byId("top100");
     clear(top);
     var rows = p ? p.top100 : [];
@@ -1658,7 +1657,7 @@
          { label: "Count", num: true }],
         rows.map(function (r) {
           return [movementCell(r.movement), { c: String(r.rank), k: r.rank }, r.item,
-            { c: fmtNum(r.value, type), k: r.value }];
+            { c: fmtNum(r.value), k: r.value }];
         }), null, "top100", { labelledby: "top100-title" }));
     }
     fitTables();
@@ -1931,12 +1930,12 @@
 
   function lineOf(a) {
     var s = "- " + a.name + " (" + a.component_id + "): " + alertReason(a) +
-      ". Actual " + fmtNum(a.actual, a.metric_type);
+      ". Actual " + fmtNum(a.actual);
     if (a.anomaly) {
-      if (a.expected !== null) s += ", expected " + fmtRound(a.expected, a.metric_type);
+      if (a.expected !== null) s += ", expected " + fmtRound(a.expected);
       if (a.pct_vs_expected !== null) s += ", change " + fmtPct(a.pct_vs_expected);
     } else if (a.usual !== null) {
-      s += ", weekday average " + fmtRound(a.usual, a.metric_type);
+      s += ", weekday average " + fmtRound(a.usual);
     }
     return s + ". " + sinceSentence(a);
   }
@@ -2046,7 +2045,7 @@
       { c: el("code", null, a.component_id), k: a.component_id }];
   }
   function expectedCell(a) {
-    return { c: a.expected === null ? "Not available" : fmtRound(a.expected, a.metric_type),
+    return { c: a.expected === null ? "Not available" : fmtRound(a.expected),
       k: a.expected };
   }
 
@@ -2115,7 +2114,7 @@
        { label: "Change from expected", num: true }, { label: "Since", numSort: true, cls: "since" }],
       list.map(function (a) {
         return nameIdCells(a).concat([anomalyCell(a.anomaly), expectedCell(a),
-          { c: fmtNum(a.actual, a.metric_type), k: a.actual },
+          { c: fmtNum(a.actual), k: a.actual },
           devCell(arrowFor(a.pct_vs_expected), a.pct_vs_expected), sinceCell(a)]);
       }), null, id, name);
   }
@@ -2126,8 +2125,8 @@
        { label: "Change from weekday average", num: true },
        { label: "Since", numSort: true, cls: "since" }],
       list.map(function (a) {
-        return nameIdCells(a).concat([{ c: fmtRound(a.usual, a.metric_type), k: a.usual },
-          { c: fmtNum(a.actual, a.metric_type), k: a.actual },
+        return nameIdCells(a).concat([{ c: fmtRound(a.usual), k: a.usual },
+          { c: fmtNum(a.actual), k: a.actual },
           devCell(arrowFor(a.pct_vs_usual), a.pct_vs_usual), sinceCell(a)]);
       }), null, id, name);
   }
@@ -2141,8 +2140,8 @@
       list.map(function (a) {
         var cell = nameCellOf(a, [zeroBadge()].concat(a.anomaly ? [flagBadge(a.anomaly)] : []));
         return [{ c: cell, k: a.name }, { c: el("code", null, a.component_id), k: a.component_id },
-          { c: fmtRound(a.usual, a.metric_type), k: a.usual }, expectedCell(a),
-          { c: fmtNum(a.actual, a.metric_type), k: a.actual }, sinceCell(a)];
+          { c: fmtRound(a.usual), k: a.usual }, expectedCell(a),
+          { c: fmtNum(a.actual), k: a.actual }, sinceCell(a)];
       }), null, id, name);
   }
 
@@ -2444,11 +2443,11 @@
       { label: "Actual", num: true }, { label: "Change", num: true }, { label: "Since" }];
     function unusualCells(a) {
       return [name(a), a.anomaly === "high" ? "Above range" : "Below range",
-        a.expected === null ? "Not available" : fmtRound(a.expected, a.metric_type),
-        fmtNum(a.actual, a.metric_type), fmtPct(a.pct_vs_expected), sinceText(a)];
+        a.expected === null ? "Not available" : fmtRound(a.expected),
+        fmtNum(a.actual), fmtPct(a.pct_vs_expected), sinceText(a)];
     }
     function changeCells(a) {
-      return [name(a), fmtRound(a.usual, a.metric_type), fmtNum(a.actual, a.metric_type),
+      return [name(a), fmtRound(a.usual), fmtNum(a.actual),
         fmtPct(a.pct_vs_usual), sinceText(a)];
     }
     var changeHeaders = [{ label: "Component" }, { label: "Weekday average", num: true },
@@ -2456,7 +2455,7 @@
     var zeroHeaders = [{ label: "Component" }, { label: "Weekday average", num: true },
       { label: "Actual", num: true }, { label: "Since" }];
     function zeroCells(a) {
-      return [name(a), fmtRound(a.usual, a.metric_type), fmtNum(a.actual, a.metric_type),
+      return [name(a), fmtRound(a.usual), fmtNum(a.actual),
         sinceText(a)];
     }
     events.forEach(function (ev) {
